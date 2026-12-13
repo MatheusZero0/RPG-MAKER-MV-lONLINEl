@@ -1,14 +1,19 @@
 //=============================================================================
-// MultiplayerBeta.js  (v0.9)
+// MultiplayerBeta.js  (v1.0)
 //=============================================================================
 /*:
- * @plugindesc v0.9 Multiplayer online - Login, personagens, NPCs, chat, monstros, batalha em grupo, jogo pela internet
+ * @plugindesc v1.0 Multiplayer online - Login, personagens, NPCs, chat, monstros, batalha em grupo, jogo pela internet e pelo celular
  * @author Você
  *
  * @param ServerURL
  * @text URL do servidor
  * @desc "auto" = usa o endereço de onde o jogo foi aberto (navegador/link). No jogo do RPG Maker (Playtest), use http://localhost:3000 ou o link publicado.
  * @default auto
+ *
+ * @param BuildStamp
+ * @text Versão do pacote (automático)
+ * @desc Preenchido sozinho pelo painel ao gerar o pacote do celular. Não mexa.
+ * @default
  *
  * @param ShowOwnName
  * @text Mostrar meu próprio nome
@@ -86,6 +91,11 @@
   //    o jogo veio, a não ser que você tenha escrito um endereço de internet na opção "URL do servidor";
   //  - jogo do RPG Maker (Playtest/executável): usa a opção "URL do servidor" (padrão localhost:3000).
   function resolveServerUrl() {
+    // endereço digitado pelo jogador na tela de login ("alterar"): vale mais que tudo
+    try {
+      var saved = String(window.localStorage.getItem('mp_server_url') || '').trim().replace(/\/$/, '');
+      if (/^https?:\/\/\S+$/i.test(saved)) return saved;
+    } catch (e) { /* aparelho sem armazenamento: segue o normal */ }
     var p = String(params['ServerURL'] || '').trim().replace(/\/$/, '');
     var loc = window.location;
     var isWeb = !!loc && /^https?:$/.test(loc.protocol);
@@ -96,6 +106,8 @@
   }
   var SERVER_URL = resolveServerUrl();
   var SHOW_OWN = String(params['ShowOwnName']) !== 'false';
+  var PROTOCOL = 1;                                   // "idioma" entre o jogo e o servidor
+  var BUILD = String(params['BuildStamp'] || '').trim();   // versão do jogo quando o pacote foi criado
   var COOP = String(params['CoopBattle']) !== 'false';
   var COOP_FPS = Math.max(2, Math.min(20, Number(params['CoopFps']) || 10));
   var COOP_SCALE = Math.max(25, Math.min(100, Number(params['CoopScale']) || 75)) / 100;
@@ -117,7 +129,8 @@
     isAuth: false,      // este jogo é o "regente" dos NPCs do mapa atual?
     lastNpcSend: 0,
     fightMonster: null, // monstro que este jogador está enfrentando agora
-    notice: ''          // aviso mostrado na tela de login
+    notice: '',         // aviso mostrado na tela de login
+    outdated: false     // este pacote é mais antigo que o jogo do servidor?
   };
 
   //---------------------------------------------------------------------------
@@ -332,24 +345,49 @@
       'pointer-events:none;text-shadow:1px 1px 2px #000,-1px -1px 2px #000,1px -1px 2px #000,-1px 1px 2px #000;');
     var log = el('div', 'padding:4px 6px;border-radius:4px;max-height:170px;overflow:hidden;');
     var input = el('input',
-      'display:none;width:100%;box-sizing:border-box;margin-top:4px;padding:6px;font-size:14px;' +
+      'display:none;flex:1;min-width:0;box-sizing:border-box;padding:6px;font-size:14px;' +
       'border-radius:4px;border:1px solid #c9a24b;background:rgba(0,0,0,0.78);color:#fff;');
     input.type = 'text';
     input.maxLength = 120;
     input.autocomplete = 'off';
-    input.placeholder = 'Enter envia  •  Esc cancela';
+    input.placeholder = 'Digite sua mensagem';
     protectKeys(input);
     input.addEventListener('keydown', function (e) {
-      if (e.keyCode === 13) MP.chatClose(true);
-      else if (e.keyCode === 27) MP.chatClose(false);
+      if (e.keyCode === 13 || e.key === 'Enter') MP.chatClose(true);
+      else if (e.keyCode === 27 || e.key === 'Escape') MP.chatClose(false);
     });
-    input.addEventListener('blur', function () { if (MP.chatOpen) MP.chatClose(false); });
+    // tocar fora fecha; o atraso deixa o toque no botão "Enviar" chegar antes
+    input.addEventListener('blur', function () {
+      setTimeout(function () {
+        if (MP.chatOpen && MP.chatInput && document.activeElement !== MP.chatInput) MP.chatClose(false);
+      }, 250);
+    });
+    var send = el('button',
+      'display:none;margin-left:4px;padding:6px 10px;font-size:14px;border-radius:4px;cursor:pointer;' +
+      'border:1px solid #c9a24b;background:#2d6a3a;color:#fff;', 'Enviar');
+    ['mousedown', 'touchstart'].forEach(function (ev) {   // não deixa o teclado do celular fechar antes do toque
+      send.addEventListener(ev, function (e) { e.preventDefault(); });
+    });
+    send.addEventListener('click', function () { MP.chatClose(true); });
+    // botão fixo na tela: abre/fecha o chat (no celular não há tecla T)
+    var toggle = el('button',
+      'pointer-events:auto;margin:0 0 4px 0;padding:2px 10px;font-size:16px;border-radius:14px;cursor:pointer;' +
+      'border:1px solid rgba(201,162,75,0.8);background:rgba(10,20,40,0.65);color:#fff;', '💬');
+    toggle.title = 'Chat (T)';
+    toggle.addEventListener('click', function () {
+      if (MP.chatOpen) MP.chatClose(false); else MP.chatOpenInput();
+    });
+    var row = el('div', 'display:flex;margin-top:4px;');
+    row.appendChild(input);
+    row.appendChild(send);
+    box.appendChild(toggle);
     box.appendChild(log);
-    box.appendChild(input);
+    box.appendChild(row);
     document.body.appendChild(box);
     MP.chatBox = box;
     MP.chatLog = log;
     MP.chatInput = input;
+    MP.chatSend = send;
     MP.chatLines = [];
     MP.chatLayout();
     MP._chatTimer = setInterval(function () { MP.chatLayout(); MP.chatRefresh(); }, 400);
@@ -358,7 +396,7 @@
   MP.chatDestroy = function () {
     if (MP._chatTimer) { clearInterval(MP._chatTimer); MP._chatTimer = null; }
     if (MP.chatBox && MP.chatBox.parentNode) MP.chatBox.parentNode.removeChild(MP.chatBox);
-    MP.chatBox = MP.chatLog = MP.chatInput = null;
+    MP.chatBox = MP.chatLog = MP.chatInput = MP.chatSend = null;
     MP.chatLines = [];
     MP.chatOpen = false;
   };
@@ -406,6 +444,7 @@
     MP.chatOpen = true;
     Input.clear();                       // solta as setas, para o personagem não ficar andando
     MP.chatInput.style.display = 'block';
+    if (MP.chatSend) MP.chatSend.style.display = 'block';
     MP.chatBox.style.pointerEvents = 'auto';
     MP.chatLog.style.background = 'rgba(0,0,0,0.5)';
     MP.chatInput.value = '';
@@ -418,6 +457,7 @@
     MP.chatOpen = false;
     var text = MP.chatInput.value;
     MP.chatInput.style.display = 'none';
+    if (MP.chatSend) MP.chatSend.style.display = 'none';
     MP.chatInput.blur();
     MP.chatBox.style.pointerEvents = 'none';
     MP.chatLog.style.background = '';
@@ -1787,6 +1827,12 @@
     box.appendChild(this._msg);
     box.appendChild(this._btnLogin);
     box.appendChild(this._btnReg);
+    if (SERVER_URL !== window.location.origin) {   // jogo de pacote/celular: dá para trocar o servidor
+      var link = el('div', 'margin-top:12px;font-size:12px;color:#9fd0ff;cursor:pointer;text-decoration:underline;word-break:break-all;',
+        'Servidor: ' + SERVER_URL.replace(/^https?:\/\//, '') + '  (alterar)');
+      link.addEventListener('click', function () { self.askServerUrl(); });
+      box.appendChild(link);
+    }
     document.body.appendChild(box);
     this._form = box;
 
@@ -1797,7 +1843,42 @@
     this._user.focus();
   };
 
+  // tela simples para colar um novo endereço de servidor (fica guardado neste aparelho)
+  Scene_Login.prototype.askServerUrl = function () {
+    var self = this;
+    if (this._askBox) return;
+    var box = el('div', BOX_CSS + 'width:320px;z-index:120;');
+    box.appendChild(el('div', 'font-size:16px;margin-bottom:8px;color:#ffd86b;', 'Endereço do servidor'));
+    var input = el('input',
+      'display:block;width:100%;box-sizing:border-box;padding:8px;margin:6px 0;font-size:14px;' +
+      'border-radius:4px;border:1px solid #888;background:#fff;color:#000;');
+    input.type = 'text';
+    input.value = SERVER_URL;
+    input.placeholder = 'https://...';
+    protectKeys(input);
+    var msg = el('div', 'min-height:18px;font-size:13px;color:#ff8a8a;');
+    function close() { if (box.parentNode) box.parentNode.removeChild(box); self._askBox = null; }
+    box.appendChild(input);
+    box.appendChild(msg);
+    box.appendChild(btn('Salvar e reiniciar', function () {
+      var v = input.value.trim().replace(/\/$/, '');
+      if (!/^https?:\/\/\S+$/i.test(v)) { msg.textContent = 'Digite um endereço que comece com http:// ou https://'; return; }
+      try { window.localStorage.setItem('mp_server_url', v); } catch (e) { msg.textContent = 'Não consegui guardar neste aparelho.'; return; }
+      window.location.reload();
+    }, true));
+    box.appendChild(btn('Voltar ao padrão', function () {
+      try { window.localStorage.removeItem('mp_server_url'); } catch (e) { /* ignora */ }
+      window.location.reload();
+    }, false));
+    box.appendChild(btn('Cancelar', close, false));
+    document.body.appendChild(box);
+    this._askBox = box;
+    input.focus();
+  };
+
   Scene_Login.prototype.removeForm = function () {
+    if (this._askBox && this._askBox.parentNode) this._askBox.parentNode.removeChild(this._askBox);
+    this._askBox = null;
     if (this._form && this._form.parentNode) this._form.parentNode.removeChild(this._form);
     this._form = null;
   };
@@ -1854,7 +1935,7 @@
     this.setBusy(true);
     this.setMsg('Aguarde...', '#ffe9a0');
 
-    MP.socket.timeout(8000).emit(mode, { username: username, password: password }, function (err, res) {
+    MP.socket.timeout(8000).emit(mode, { username: username, password: password, proto: PROTOCOL, build: BUILD }, function (err, res) {
       if (!self._form) return; // cena já foi fechada
       if (err || !res) {
         self.setBusy(false);
@@ -1874,6 +1955,8 @@
       }
       MP.loggedIn = true;
       MP.account = res.username;
+      // pacote de celular mais antigo que o jogo do servidor? (navegador: BUILD vazio, nunca avisa)
+      MP.outdated = !!(BUILD && res.build && BUILD !== res.build);
       self.removeForm();
       self.fadeOutAll();
       SceneManager.goto(Scene_CharSelect);
@@ -1928,6 +2011,13 @@
     var box = el('div', BOX_CSS + 'width:620px;');
     box.appendChild(el('div', 'font-size:22px;color:#ffd86b;', 'Seleção de personagem'));
     box.appendChild(el('div', 'font-size:13px;color:#9aa;margin-bottom:8px;', 'Conta: ' + MP.account));
+    if (MP.outdated) {
+      box.appendChild(el('div',
+        'margin:6px 0 8px;padding:6px 10px;border-radius:6px;background:rgba(120,70,0,0.55);' +
+        'border:1px solid #ffb300;color:#ffe9a0;font-size:13px;',
+        '⚠ Há uma versão nova do jogo. Este pacote está desatualizado: peça o pacote atualizado ' +
+        'ao administrador (o jogo pode dar erros).'));
+    }
     this._body = el('div', '');
     this._msg = el('div', 'min-height:22px;margin-top:10px;font-size:14px;');
     box.appendChild(this._body);
@@ -2056,7 +2146,8 @@
       (res.history || []).forEach(function (m) {
         MP.chatAdd(m.from, m.text, m.from === MP.name ? 'me' : 'other', true);
       });
-      MP.chatAdd('', 'Aperte T para conversar.', 'sys');
+      MP.chatAdd('', 'Toque em 💬 (ou aperte T) para conversar.', 'sys');
+      if (MP.outdated) MP.chatAdd('', '⚠ Jogo desatualizado: peça o pacote novo ao administrador.', 'sys');
       self.fadeOutAll();
       SceneManager.goto(Scene_Map);
     });
