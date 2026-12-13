@@ -16,15 +16,17 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.request
 import webbrowser
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 APP_TITLE = "PAINEL DO SERVIDOR"
-VERSION = "V1.1.0"
+VERSION = "V1.2.0"
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # nao abrir janela preta do node
 
 
@@ -74,7 +76,7 @@ sys.excepthook = _excepthook
 # Configuracao
 # --------------------------------------------------------------------------
 DEFAULT_CONFIG = {"server_dir": "", "game_dir": "", "port": 3000, "autostart": False,
-                  "autopublish": False}
+                  "autopublish": False, "fixed_url": ""}
 
 
 def load_config() -> dict:
@@ -367,6 +369,182 @@ class TunnelManager:
 
 
 # --------------------------------------------------------------------------
+# Pacote para celular (MaldiVes) e endereço fixo (Tailscale Funnel)
+# --------------------------------------------------------------------------
+class PackageError(Exception):
+    pass
+
+
+class TailscaleError(Exception):
+    def __init__(self, msg, link=""):
+        super().__init__(msg)
+        self.link = link
+
+
+PKG_EXCLUDE_DIRS = {".git", "node_modules", "save", "__MACOSX", ".vscode", ".idea"}
+PKG_EXCLUDE_FILES = {"Game.rpgproject", "package.json", "Thumbs.db", ".DS_Store", "desktop.ini"}
+PKG_EXCLUDE_EXT = {".rpgproject", ".bak", ".tmp", ".log"}
+PKG_STORED_EXT = {".png", ".jpg", ".jpeg", ".gif", ".ogg", ".m4a", ".mp3", ".wav", ".webm", ".mp4",
+                  ".woff", ".woff2", ".zip", ".rpgmvp", ".rpgmvo", ".rpgmvm"}   # já comprimidos: só guarda
+PKG_TOP = "RPG-Online"
+
+
+def patch_plugins_js(text: str, url: str, build: str) -> str:
+    """Escreve o endereço do servidor e a versão do jogo nos parâmetros do plugin MultiplayerBeta."""
+    m = re.search(r"\$plugins\s*=\s*(\[.*\])\s*;?\s*$", text, re.S)
+    if not m:
+        raise PackageError("Não entendi o arquivo js/plugins.js do projeto.")
+    try:
+        arr = json.loads(m.group(1))
+    except ValueError:
+        raise PackageError("O arquivo js/plugins.js tem um formato inesperado.")
+    entry = next((e for e in arr if str(e.get("name", "")).lower() == "multiplayerbeta"), None)
+    if entry is None:
+        raise PackageError("O plugin MultiplayerBeta não está na lista de plugins do projeto "
+                           "(Gerenciador de Plugins do RPG Maker).")
+    if not entry.get("status", False):
+        raise PackageError("O plugin MultiplayerBeta está desligado (OFF) no projeto.")
+    params = entry.setdefault("parameters", {})
+    params["ServerURL"] = url
+    params["BuildStamp"] = build
+    body = "[\n" + ",\n".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) for e in arr) + "\n]"
+    return text[:m.start(1)] + body + text[m.end(1):]
+
+
+def package_readme(url: str, build: str) -> str:
+    return (
+        "RPG ONLINE - PACOTE PARA CELULAR\r\n"
+        "=================================\r\n\r\n"
+        f"Criado em: {datetime.now():%d/%m/%Y %H:%M}\r\n"
+        f"Servidor:  {url}\r\n"
+        f"Versão:    {build}\r\n\r\n"
+        "COMO USAR NO CELULAR (Android + MaldiVes)\r\n"
+        "1) Copie este arquivo .zip para o celular (WhatsApp, Drive, cabo...).\r\n"
+        "2) No celular, extraia o .zip (app Arquivos): vai aparecer a pasta \"RPG-Online\".\r\n"
+        "3) Abra o MaldiVes e adicione/abra a pasta \"RPG-Online\" (a que tem o arquivo index.html).\r\n"
+        "4) Com internet (Wi-Fi ou dados móveis), abra o jogo. Na tela de login deve aparecer\r\n"
+        "   \"Conectado!\". Crie sua conta e jogue.\r\n\r\n"
+        "SE O ENDEREÇO MUDAR\r\n"
+        "Na tela de login, toque em \"(alterar)\" ao lado de \"Servidor\" e cole o novo endereço.\r\n\r\n"
+        "SE APARECER \"versão nova do jogo\"\r\n"
+        "O jogo foi atualizado no servidor. Peça um pacote novo ao administrador.\r\n"
+    )
+
+
+def build_package(game_dir, dest_zip, url: str, build: str, progress=None) -> dict:
+    """Cria o .zip do jogo para o celular, já com o endereço do servidor dentro."""
+    root = Path(game_dir)
+    plugins_js = root / "js" / "plugins.js"
+    if not plugins_js.is_file():
+        raise PackageError("Não achei js/plugins.js na pasta do jogo.")
+    patched = patch_plugins_js(plugins_js.read_text(encoding="utf-8-sig"), url, build)
+    dest = Path(dest_zip)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".part")
+
+    files = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in PKG_EXCLUDE_DIRS)
+        for fn in sorted(filenames):
+            if fn in PKG_EXCLUDE_FILES or Path(fn).suffix.lower() in PKG_EXCLUDE_EXT:
+                continue
+            full = Path(dirpath) / fn
+            if full.resolve() in (tmp.resolve(), dest.resolve()):
+                continue
+            files.append((full, full.relative_to(root).as_posix()))
+    if not any(rel == "index.html" for _, rel in files):
+        raise PackageError("Não achei o index.html na pasta do jogo.")
+
+    total = len(files)
+    try:
+        with zipfile.ZipFile(tmp, "w") as z:
+            for i, (full, rel) in enumerate(files, 1):
+                arc = f"{PKG_TOP}/{rel}"
+                if rel == "js/plugins.js":
+                    z.writestr(arc, patched, compress_type=zipfile.ZIP_DEFLATED)
+                else:
+                    stored = Path(rel).suffix.lower() in PKG_STORED_EXT
+                    z.write(full, arc, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED)
+                if progress and (i % 40 == 0 or i == total):
+                    progress(i, total)
+            z.writestr(f"{PKG_TOP}/LEIA-ME.txt", package_readme(url, build))
+        with zipfile.ZipFile(tmp) as z:       # confere o que foi gravado
+            if z.testzip() is not None:
+                raise PackageError("O arquivo gerado ficou com defeito. Tente de novo.")
+            if url.encode("utf-8") not in z.read(f"{PKG_TOP}/js/plugins.js"):
+                raise PackageError("Não consegui gravar o endereço dentro do pacote.")
+        os.replace(tmp, dest)
+    except Exception:
+        try:
+            tmp.unlink()
+        except Exception:
+            pass
+        raise
+    return {"files": total, "bytes": dest.stat().st_size}
+
+
+def fetch_build(port: int) -> str:
+    """Pergunta ao servidor local qual é a versão atual do jogo."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/__mp/build", timeout=6) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        raise PackageError("Não consegui falar com o servidor. Ele está ligado (ONLINE)?")
+    build = str(data.get("build", ""))
+    if not build:
+        raise PackageError("O servidor não informou a versão do jogo. Confira a \"Pasta do jogo\" em Configurações.")
+    return build
+
+
+def find_tailscale():
+    p = shutil.which("tailscale")
+    if p:
+        return p
+    for c in (r"C:\Program Files\Tailscale\tailscale.exe", r"C:\Program Files (x86)\Tailscale\tailscale.exe"):
+        if Path(c).is_file():
+            return c
+    return None
+
+
+def run_cmd(args, timeout=30):
+    r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, creationflags=NO_WINDOW)
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def tailscale_enable(exe: str, port: int) -> str:
+    """Liga o Funnel (endereço público fixo) e devolve o endereço https."""
+    try:
+        rc, out = run_cmd([exe, "status", "--json"], 15)
+        data = json.loads(out)
+    except Exception:
+        raise TailscaleError("Não consegui falar com o Tailscale. Abra o programa Tailscale e entre na sua conta.")
+    state = data.get("BackendState")
+    if state != "Running":
+        raise TailscaleError(f"O Tailscale não está conectado (estado: {state}). Abra o Tailscale e faça login.")
+    name = ((data.get("Self") or {}).get("DNSName") or "").rstrip(".")
+    if not name:
+        raise TailscaleError("O Tailscale não informou o nome deste computador. Ative o MagicDNS no painel do Tailscale.")
+    try:
+        rc, out = run_cmd([exe, "funnel", "--bg", str(port)], 45)
+    except subprocess.TimeoutExpired:
+        raise TailscaleError("O Tailscale demorou demais para responder. Tente de novo.")
+    m = re.search(r"https://login\.tailscale\.com/\S+", out)
+    if m:
+        raise TailscaleError("Falta liberar o Funnel (e o HTTPS) na sua conta Tailscale.", link=m.group(0))
+    if rc != 0:
+        raise TailscaleError("O Tailscale recusou: " + out.strip()[-300:])
+    return "https://" + name
+
+
+def tailscale_reset(exe: str) -> None:
+    try:
+        run_cmd([exe, "funnel", "reset"], 10)
+    except Exception:
+        pass
+
+
+# --------------------------------------------------------------------------
 # Interface
 # --------------------------------------------------------------------------
 class App(tk.Tk):
@@ -395,9 +573,12 @@ class App(tk.Tk):
         self.tunnel_state = "OFF"   # OFF | BAIXANDO | INICIANDO | ON
         self.dl_pct = 0
         self.tunnel_auto = False    # publicação iniciada automaticamente (sem perguntas)
+        self.ts_active = False      # endereço fixo (Tailscale Funnel) ligado por este painel
+        self.ts_busy = False
+        self.pkg_busy = False
 
         self.title(f"{APP_TITLE}  {VERSION}")
-        self.geometry("1020x700")
+        self.geometry("1020x740")
         self.minsize(900, 600)
         self.configure(bg=C["bg"])
         try:
@@ -598,6 +779,11 @@ class App(tk.Tk):
         nb.add(t6, text="  Publicar Online  ")
         self.build_publish(t6)
 
+        # --- aba celular
+        t7 = tk.Frame(nb, bg=C["panel"])
+        nb.add(t7, text="  Celular  ")
+        self.build_mobile(t7)
+
         # --- aba configuracoes
         t4 = tk.Frame(nb, bg=C["panel"])
         nb.add(t4, text="  Configurações  ")
@@ -643,6 +829,47 @@ class App(tk.Tk):
                        "Se ele não estiver no PC, o painel baixa uma vez (cerca de 40 MB).\n"
                        "O seu computador precisa ficar ligado e sem suspensão enquanto o jogo estiver no ar.")
                  ).pack(anchor="w", padx=18, pady=(8, 2))
+
+    def build_mobile(self, parent):
+        tk.Label(parent, text="Aplicativo do celular (MaldiVes)", bg=C["panel"], fg=C["accent"],
+                 font=(FONT, 15, "bold")).pack(anchor="w", padx=18, pady=(8, 2))
+        tk.Label(parent, justify="left", bg=C["panel"], fg=C["text"], font=(FONT, 10),
+                 text=("O jogo do celular guarda o endereço do servidor dentro dele, por isso o endereço "
+                       "precisa ser FIXO.\nPasso 1: defina o endereço fixo.   "
+                       "Passo 2: gere o pacote e mande o .zip para o celular.")
+                 ).pack(anchor="w", padx=18, pady=(0, 6))
+
+        tk.Label(parent, text="1) Endereço fixo do servidor", bg=C["panel"], fg=C["cyan"],
+                 font=(FONT, 11, "bold")).pack(anchor="w", padx=18, pady=(4, 2))
+        row = tk.Frame(parent, bg=C["panel"])
+        row.pack(fill="x", padx=18, pady=2)
+        self.fixed_var = tk.StringVar(value=self.cfg.get("fixed_url", ""))
+        tk.Entry(row, textvariable=self.fixed_var, bg="#0a1220", fg=C["green"], insertbackground=C["text"],
+                 relief="flat", font=(FONT, 12)).pack(side="left", fill="x", expand=True, ipady=6)
+        self.button(row, "Salvar", self.save_fixed_url, C["panel2"], C["text"]).pack(side="left", padx=(8, 0))
+        self.ts_btn = self.button(row, "Ativar com Tailscale", self.enable_tailscale, C["accent"], "#00131f")
+        self.ts_btn.pack(side="left", padx=(8, 0))
+        self.ts_off = self.button(row, "Parar", self.disable_tailscale, C["panel2"], C["text"])
+        self.ts_off.pack(side="left", padx=(8, 0))
+        self.fixed_status = tk.Label(parent, text="", bg=C["panel"], fg=C["muted"], font=(FONT, 10),
+                                     anchor="w", justify="left")
+        self.fixed_status.pack(anchor="w", padx=18, pady=(2, 6))
+
+        tk.Label(parent, text="2) Pacote para o celular", bg=C["panel"], fg=C["cyan"],
+                 font=(FONT, 11, "bold")).pack(anchor="w", padx=18, pady=(4, 2))
+        row2 = tk.Frame(parent, bg=C["panel"])
+        row2.pack(fill="x", padx=18, pady=2)
+        self.pkg_btn = self.button(row2, "GERAR PACOTE PARA CELULAR", self.generate_package, C["green"], width=30)
+        self.pkg_btn.pack(side="left")
+        self.button(row2, "Abrir pasta dos pacotes", self.open_packages, C["panel2"], C["text"]).pack(
+            side="left", padx=(8, 0))
+        self.pkg_status = tk.Label(parent, text="", bg=C["panel"], fg=C["muted"], font=(FONT, 10),
+                                   anchor="w", justify="left")
+        self.pkg_status.pack(anchor="w", padx=18, pady=(2, 4))
+        tk.Label(parent, justify="left", bg=C["panel"], fg=C["muted"], font=(FONT, 9),
+                 text=("Se o jogo for atualizado depois, o celular mostra \"versão nova do jogo\" e você gera um pacote novo.\n"
+                       "Sem Tailscale? Cole aqui qualquer endereço fixo que você tenha (ex.: um domínio com Cloudflare) e clique em Salvar.")
+                 ).pack(anchor="w", padx=18, pady=(2, 2))
 
     def build_settings(self, parent):
         pad = dict(padx=16, pady=8)
@@ -748,6 +975,138 @@ class App(tk.Tk):
         if changed and self.mgr.running():
             messagebox.showinfo("Reinicie o servidor",
                                 "Desligue e ligue o servidor para aplicar as mudanças.")
+
+    # ---------------- celular: endereço fixo e pacote ----------------
+    def save_fixed_url(self):
+        url = self.fixed_var.get().strip().rstrip("/")
+        if url and not re.match(r"^https?://\S+$", url):
+            messagebox.showerror("Endereço fixo", "O endereço precisa começar com http:// ou https://")
+            return
+        self.cfg["fixed_url"] = url
+        save_config(self.cfg)
+        self.fixed_var.set(url)
+        self.add_log("Endereço fixo salvo: " + (url or "(vazio)"), "info")
+        self.update_ui()
+
+    def enable_tailscale(self):
+        if self.ts_busy:
+            return
+        exe = find_tailscale()
+        if not exe:
+            if messagebox.askyesno("Tailscale",
+                                   "O Tailscale (gratuito) não foi encontrado neste computador.\n\n"
+                                   "Instale, entre na sua conta e volte aqui.\nAbrir a página de download?"):
+                webbrowser.open("https://tailscale.com/download")
+            return
+        if self.state != "ONLINE":
+            messagebox.showinfo("Tailscale", "Ligue o servidor primeiro (botão LIGAR SERVIDOR).")
+            return
+        self.ts_busy = True
+        self.add_log("Ativando o endereço fixo (Tailscale)...", "info")
+        self.update_ui()
+        port = int(self.cfg.get("port", 3000))
+
+        def work():
+            try:
+                self.q.put(("ts_ok", tailscale_enable(exe, port)))
+            except TailscaleError as e:
+                self.q.put(("ts_err", str(e), e.link))
+            except Exception as e:
+                self.q.put(("ts_err", f"Erro inesperado: {e}", ""))
+        threading.Thread(target=work, daemon=True).start()
+
+    def disable_tailscale(self):
+        exe = find_tailscale()
+        if not exe or self.ts_busy:
+            return
+        self.ts_busy = True
+        self.update_ui()
+
+        def work():
+            tailscale_reset(exe)
+            self.q.put(("ts_off",))
+        threading.Thread(target=work, daemon=True).start()
+
+    def generate_package(self):
+        if self.pkg_busy:
+            return
+        if self.state != "ONLINE":
+            messagebox.showinfo("Pacote para celular",
+                                "Ligue o servidor primeiro: o pacote guarda a versão atual do jogo.")
+            return
+        if not self.game_dir:
+            messagebox.showinfo("Pacote para celular",
+                                "Escolha a \"Pasta do jogo\" em Configurações (a do projeto do RPG Maker).")
+            return
+        url = self.cfg.get("fixed_url", "").strip().rstrip("/")
+        if not url:
+            if self.tunnel_url and messagebox.askyesno(
+                    "Endereço temporário",
+                    "Você ainda não definiu um endereço fixo.\n\nUsar o link temporário atual?\n" + self.tunnel_url +
+                    "\n\nEle muda cada vez que você publica, e o pacote só vai funcionar enquanto este link estiver no ar."):
+                url = self.tunnel_url
+            else:
+                if not self.tunnel_url:
+                    messagebox.showinfo("Pacote para celular",
+                                        "Defina o endereço fixo (passo 1) ou publique online antes de gerar o pacote.")
+                return
+        self.pkg_busy = True
+        self.pkg_status.configure(text="Preparando...", fg=C["amber"])
+        self.update_ui()
+        game_dir = self.game_dir
+        port = int(self.cfg.get("port", 3000))
+
+        def work():
+            try:
+                build = fetch_build(port)
+                dest = APP_DIR / "pacotes" / f"RPG-Online-celular-{datetime.now():%Y%m%d-%H%M}.zip"
+                info = build_package(game_dir, dest, url, build,
+                                     progress=lambda i, t: self.q.put(("pkg", i, t)))
+                self.q.put(("pkg_ok", str(dest), info, url, build))
+            except PackageError as e:
+                self.q.put(("pkg_err", str(e)))
+            except Exception as e:
+                log_error(traceback.format_exc())
+                self.q.put(("pkg_err", f"Erro inesperado: {e}"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def open_packages(self):
+        folder = APP_DIR / "pacotes"
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            if os.name == "nt":
+                os.startfile(str(folder))
+            else:
+                webbrowser.open(folder.as_uri())
+        except Exception:
+            pass
+
+    def update_mobile_ui(self):
+        if not hasattr(self, "pkg_btn"):
+            return
+        ready = self.state == "ONLINE" and bool(self.game_dir) and not self.pkg_busy
+        self.pkg_btn.configure(state="normal" if ready else "disabled",
+                               bg=C["green"] if ready else C["panel2"],
+                               fg="#04130a" if ready else C["muted"])
+        if self.ts_busy:
+            self.ts_btn.configure(state="disabled", text="Aguarde...")
+        else:
+            self.ts_btn.configure(state="normal", text="Ativar com Tailscale")
+        self.ts_off.configure(state="normal" if (self.ts_active and not self.ts_busy) else "disabled")
+        url = self.cfg.get("fixed_url", "")
+        if self.ts_active:
+            self.fixed_status.configure(text="Endereço fixo ATIVO (Tailscale): " + url, fg=C["green"])
+        elif url:
+            self.fixed_status.configure(text="Endereço salvo: " + url + "   (deve estar no ar quando o servidor ligar)", fg=C["text"])
+        else:
+            self.fixed_status.configure(text="Sem endereço fixo. Use \"Ativar com Tailscale\" ou cole um endereço seu.", fg=C["amber"])
+        if not self.pkg_busy and not self.pkg_status.cget("text").startswith(("Pronto", "Falhou")):
+            if self.state != "ONLINE":
+                self.pkg_status.configure(text="Ligue o servidor para gerar o pacote.", fg=C["amber"])
+            elif not self.game_dir:
+                self.pkg_status.configure(text="Escolha a \"Pasta do jogo\" em Configurações.", fg=C["amber"])
+            else:
+                self.pkg_status.configure(text="Pronto para gerar.", fg=C["muted"])
 
     # ---------------- publicar online ----------------
     def save_autopub(self):
@@ -861,6 +1220,49 @@ class App(tk.Tk):
             self.add_log("cloudflared baixado.", "ok")
             self.tunnel_state = "OFF"
             self.start_publish(auto=True)        # já tem o programa: segue direto para a publicação
+        elif kind == "pkg":
+            self.pkg_status.configure(text=f"Criando o pacote... {item[1]}/{item[2]} arquivos", fg=C["amber"])
+        elif kind == "pkg_ok":
+            self.pkg_busy = False
+            _, dest, info, url, build = item
+            mb = info["bytes"] / (1024 * 1024)
+            self.add_log(f"[ONLINE] Pacote criado: {dest}  ({info['files']} arquivos, {mb:.0f} MB)", "ok")
+            self.add_log(f"O pacote aponta para {url} (versão {build}).", "info")
+            self.pkg_status.configure(text=f"Pronto: {Path(dest).name}  ({mb:.0f} MB)", fg=C["green"])
+            self.update_ui()
+            self.open_packages()
+            messagebox.showinfo("Pacote criado",
+                                f"Pacote criado ({mb:.0f} MB):\n{dest}\n\nMande este .zip para o celular, "
+                                "extraia e abra a pasta \"RPG-Online\" no MaldiVes.\n"
+                                "Dentro do .zip há um LEIA-ME.txt com os passos.")
+        elif kind == "pkg_err":
+            self.pkg_busy = False
+            self.add_log("Falha ao criar o pacote: " + item[1], "err")
+            self.pkg_status.configure(text="Falhou: " + item[1], fg=C["red"])
+            self.update_ui()
+            messagebox.showerror("Pacote para celular", item[1])
+        elif kind == "ts_ok":
+            self.ts_busy = False
+            self.ts_active = True
+            self.cfg["fixed_url"] = item[1]
+            save_config(self.cfg)
+            self.fixed_var.set(item[1])
+            self.add_log("[ONLINE] Endereço fixo ativo: " + item[1], "ok")
+            self.update_ui()
+        elif kind == "ts_err":
+            self.ts_busy = False
+            self.add_log("Tailscale: " + item[1], "err")
+            self.update_ui()
+            if item[2]:
+                if messagebox.askyesno("Tailscale", item[1] + "\n\nAbrir a página para liberar agora?"):
+                    webbrowser.open(item[2])
+            else:
+                messagebox.showerror("Tailscale", item[1])
+        elif kind == "ts_off":
+            self.ts_busy = False
+            self.ts_active = False
+            self.add_log("Endereço fixo (Tailscale) desligado.", "warn")
+            self.update_ui()
         elif kind == "tdl_err":
             self.tunnel_state = "OFF"
             self.add_log("Falha ao baixar o cloudflared: " + item[1], "err")
@@ -959,6 +1361,10 @@ class App(tk.Tk):
                 return
             self.mgr.stop_sync()
         self.tunnel.kill()
+        if self.ts_active:                      # não deixa o endereço público apontando para o nada
+            exe = find_tailscale()
+            if exe:
+                tailscale_reset(exe)
         self.destroy()
 
     def report_callback_exception(self, exc, val, tb):
@@ -1140,6 +1546,7 @@ class App(tk.Tk):
         else:
             self.notice.configure(text="")
         self.update_publish_ui()
+        self.update_mobile_ui()
 
         web_ok = self.state == "ONLINE" and self.web_on
         self.web_btn.configure(state="normal" if web_ok else "disabled",
