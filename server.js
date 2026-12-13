@@ -1,4 +1,4 @@
-// Servidor do RPG Maker MV Online - v1.0 (inclui publicação online: cache e compressão dos arquivos do jogo)
+// Servidor do RPG Maker MV Online - v1.1 (publicação online + versão do jogo para pacotes de celular)
 const http = require('http');
 const { Server } = require('socket.io');
 const { DatabaseSync } = require('node:sqlite'); // banco embutido no Node 22+
@@ -34,6 +34,48 @@ let gzCacheBytes = 0;
 const GZ_CACHE_MAX = 60 * 1024 * 1024;
 const GZ_FILE_MAX = 3 * 1024 * 1024;
 
+// ----- versão do jogo: identifica o conteúdo do projeto (dados e scripts) -----
+// Os pacotes de celular guardam a versão de quando foram criados; se o servidor tiver uma versão
+// mais nova, o jogo avisa o jogador que está desatualizado.
+const PROTOCOL = 1;      // versão da "conversa" entre jogo e servidor
+const MIN_PROTOCOL = Number(process.env.MIN_PROTOCOL) || 0;  // jogos com protocolo menor que isto são recusados (subir quando houver mudança incompatível)
+let buildCache = { at: 0, value: '' };
+
+// Estes arquivos/pastas NÃO entram nos pacotes de celular (o painel os ignora), então também não contam na versão
+const BUILD_SKIP_DIRS = new Set(['.git', 'node_modules', 'save', '__MACOSX', '.vscode', '.idea']);
+const BUILD_SKIP_FILES = new Set(['Game.rpgproject', 'package.json', 'Thumbs.db', '.DS_Store', 'desktop.ini']);
+const BUILD_SKIP_EXT = new Set(['.rpgproject', '.bak', '.tmp', '.log']);
+
+function computeBuild() {
+  if (!GAME_DIR) return '';
+  const h = crypto.createHash('sha1');
+  const walk = (dir, rel) => {
+    let names;
+    try { names = fs.readdirSync(dir).sort(); } catch (e) { return; }
+    for (const n of names) {
+      const full = path.join(dir, n);
+      const r = rel + '/' + n;
+      let st;
+      try { st = fs.statSync(full); } catch (e) { continue; }
+      if (st.isDirectory()) { if (!BUILD_SKIP_DIRS.has(n)) walk(full, r); }
+      else if (BUILD_SKIP_FILES.has(n) || BUILD_SKIP_EXT.has(path.extname(n).toLowerCase())) { /* fora do pacote */ }
+      else if (r !== '/js/plugins.js') {   // plugins.js muda de um pacote para outro (endereço): fica de fora
+        h.update(r);
+        try { h.update(fs.readFileSync(full)); } catch (e) { /* ignora */ }
+      }
+    }
+  };
+  walk(path.join(GAME_DIR, 'data'), '/data');
+  walk(path.join(GAME_DIR, 'js'), '/js');
+  return h.digest('hex').slice(0, 10);
+}
+
+function getBuild() {
+  const now = Date.now();
+  if (now - buildCache.at > (Number(process.env.BUILD_CACHE_MS) || 20000)) buildCache = { at: now, value: computeBuild() };
+  return buildCache.value;
+}
+
 function serveGame(req, res) {
   if (!GAME_DIR) {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -47,6 +89,10 @@ function serveGame(req, res) {
   catch (e) { res.writeHead(400); return res.end(); }
   if (urlPath.includes('\0')) { res.writeHead(400); return res.end(); }
 
+  if (urlPath === '/__mp/build') {   // usado pelo painel ao gerar o pacote do celular
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ build: getBuild(), protocol: PROTOCOL }));
+  }
   const rel = urlPath === '/' ? '/index.html' : urlPath;
   const file = path.normalize(path.join(GAME_DIR, rel));
   const ext = path.extname(file).toLowerCase();
@@ -436,6 +482,9 @@ io.on('connection', (socket) => {
     }
     if (socket.data.account) return cb({ ok: false, error: 'Você já está logado.' });
 
+    if ((Number(d && d.proto) || 0) < MIN_PROTOCOL) {
+      return cb({ ok: false, error: 'Seu jogo está muito desatualizado. Peça o pacote novo ao administrador.' });
+    }
     const username = String((d && d.username) || '').trim();
     const password = String((d && d.password) || '');
     const bad = { ok: false, error: 'Usuário ou senha incorretos.' };
@@ -454,7 +503,7 @@ io.on('connection', (socket) => {
     socket.data.attempts = 0;
     console.log('[LOGIN]', row.username);
     snapshot();
-    cb({ ok: true, username: row.username });
+    cb({ ok: true, username: row.username, build: getBuild(), protocol: PROTOCOL });
   });
 
   socket.on('logout', () => {
@@ -868,6 +917,7 @@ httpServer.listen(PORT, () => {
   console.log('Servidor rodando na porta ' + PORT);
   if (GAME_DIR) console.log('Jogo no navegador: http://localhost:' + PORT + '/  (pasta: ' + GAME_DIR + ')');
   evt('ready', { port: PORT, web: !!GAME_DIR });
+  if (GAME_DIR) console.log('Versão do jogo: ' + getBuild());
   snapshot();
 });
 
