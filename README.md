@@ -31,6 +31,8 @@ REGRAS:
 
 # RPG Maker MV Online
 
+<div align="center">
+
 ![Plugin](https://img.shields.io/badge/Plugin-v0.9-00bfff?style=for-the-badge)
 ![Servidor](https://img.shields.io/badge/Servidor-v1.0-4caf50?style=for-the-badge)
 ![Painel](https://img.shields.io/badge/Painel-v1.1.0-ff9800?style=for-the-badge)
@@ -38,6 +40,8 @@ REGRAS:
 ![Node](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Platform](https://img.shields.io/badge/Painel-Windows-0078D6?style=for-the-badge&logo=windows)
+
+</div>
 
 Transforme um jogo do **RPG Maker MV** em um jogo **online**: contas com login, até 3 personagens por conta, jogadores vendo uns aos outros no mapa, chat global, NPCs e monstros sincronizados, **batalha em grupo** e progresso salvo no servidor. O projeto inclui um **painel gráfico** para ligar e desligar o servidor, acompanhar quem está online e **publicar o jogo na internet com um link**, sem mexer no roteador.
 
