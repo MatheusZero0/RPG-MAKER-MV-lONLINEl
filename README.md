@@ -18,7 +18,16 @@ REGRAS:
 4. Não apague entradas antigas do Changelog.
 5. Mantenha este bloco de instruções intacto no topo.
 6. Itens marcados com [PREENCHER] dependem de informação que só o usuário tem. Pergunte antes de inventar.
+7. Identidade: autor = Matheus Henrique; marca = Looming Light Games (logo em assets/LoomingLight.png). Mantenha a logo no topo e a seção "Licença e autor". Não escreva "®" (a marca ainda não está registrada); use apenas o nome.
 -->
+
+<div align="center">
+
+<img src="assets/LoomingLight.png" alt="Looming Light Games" width="220"/>
+
+**Looming Light Games** · por Matheus Henrique
+
+</div>
 
 # RPG Maker MV Online
 
@@ -744,6 +753,25 @@ Login, seleção de personagem, jogadores no mapa, chat, salvamento no servidor,
 
 ## 20. 📄 Licença e autor
 
-[PREENCHER — escolha uma licença (ex.: MIT) e adicione o arquivo `LICENSE`]
+<div align="center">
 
-**Autor:** [PREENCHER — o cabeçalho do plugin ainda mostra `@author Você`; troque pelo seu nome]
+<img src="assets/LoomingLight.png" alt="Looming Light Games" width="160"/>
+
+</div>
+
+**Autor:** Matheus Henrique
+**Desenvolvedora:** Looming Light Games
+
+**© 2026 Matheus Henrique — Looming Light Games. Todos os direitos reservados.**
+
+Este repositório (plugin `MultiplayerBeta.js`, servidor `server.js`, painel `painel_servidor.py` e gerador `GERAR_EXE_PAINEL.bat`) é de propriedade do autor. Enquanto nenhuma licença de uso for publicada, **não é permitido copiar, modificar, redistribuir nem usar comercialmente** o código, a documentação, o nome "Looming Light Games" ou o logotipo do farol sem autorização por escrito do autor.
+
+> Quando o projeto for aberto ao público, esta seção será substituída pela licença escolhida (por exemplo, MIT ou outra) e o arquivo `LICENSE` será adicionado ao repositório. O nome e o logotipo da Looming Light Games continuam reservados mesmo que o código passe a ter uma licença aberta.
+
+**Contato:** [PREENCHER — e-mail ou perfil para contato (opcional)]
+
+<div align="center">
+
+⚡ **Looming Light Games** — *feito do zero, com paixão por jogos*
+
+</div>
