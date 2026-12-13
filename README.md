@@ -33,9 +33,9 @@ REGRAS:
 
 <div align="center">
 
-![Plugin](https://img.shields.io/badge/Plugin-v0.9-00bfff?style=for-the-badge)
-![Servidor](https://img.shields.io/badge/Servidor-v1.0-4caf50?style=for-the-badge)
-![Painel](https://img.shields.io/badge/Painel-v1.1.0-ff9800?style=for-the-badge)
+![Plugin](https://img.shields.io/badge/Plugin-v1.0-00bfff?style=for-the-badge)
+![Servidor](https://img.shields.io/badge/Servidor-v1.1-4caf50?style=for-the-badge)
+![Painel](https://img.shields.io/badge/Painel-v1.2.0-ff9800?style=for-the-badge)
 ![RPG Maker](https://img.shields.io/badge/RPG_Maker-MV-8bc34a?style=for-the-badge)
 ![Node](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
@@ -43,7 +43,7 @@ REGRAS:
 
 </div>
 
-Transforme um jogo do **RPG Maker MV** em um jogo **online**: contas com login, até 3 personagens por conta, jogadores vendo uns aos outros no mapa, chat global, NPCs e monstros sincronizados, **batalha em grupo** e progresso salvo no servidor. O projeto inclui um **painel gráfico** para ligar e desligar o servidor, acompanhar quem está online e **publicar o jogo na internet com um link**, sem mexer no roteador.
+Transforme um jogo do **RPG Maker MV** em um jogo **online**: contas com login, até 3 personagens por conta, jogadores vendo uns aos outros no mapa, chat global, NPCs e monstros sincronizados, **batalha em grupo** e progresso salvo no servidor. O projeto inclui um **painel gráfico** para ligar e desligar o servidor, acompanhar quem está online, **publicar o jogo na internet com um link** (sem mexer no roteador) e **gerar um pacote do jogo para celular** com endereço fixo (Tailscale).
 
 ---
 
@@ -55,7 +55,7 @@ Transforme um jogo do **RPG Maker MV** em um jogo **online**: contas com login, 
 4. [Instalação passo a passo](#4--instalação-passo-a-passo)
 5. [Primeiro uso (resumo rápido)](#5--primeiro-uso-resumo-rápido)
 6. [O Painel do Servidor, aba por aba](#6--o-painel-do-servidor-aba-por-aba)
-7. [Jogando: 3 formas de acessar](#7--jogando-3-formas-de-acessar)
+7. [Jogando: 4 formas de acessar](#7--jogando-4-formas-de-acessar)
 8. [O Servidor (`server.js`)](#8--o-servidor-serverjs)
 9. [O Plugin (`MultiplayerBeta.js`)](#9--o-plugin-multiplayerbetajs)
 10. [Batalha em grupo](#10--batalha-em-grupo)
@@ -76,32 +76,37 @@ Transforme um jogo do **RPG Maker MV** em um jogo **online**: contas com login, 
 
 | Arquivo | Papel | Roda onde |
 |---------|-------|-----------|
-| `MultiplayerBeta.js` | **Plugin / cliente.** Fica dentro do jogo. Faz login, mostra outros jogadores, chat, batalha em grupo | No jogo (navegador ou Playtest) |
-| `server.js` | **Servidor.** Guarda contas, personagens e salvamentos (banco SQLite), repassa posições, chat, monstros e batalhas. Também entrega os arquivos do jogo para o navegador | Node.js, no seu PC/servidor |
-| `painel_servidor.py` | **Painel.** Janela para ligar/desligar o servidor, ver jogadores online, log, contas, personagens e publicar um link público | Python/Tkinter (ou `.exe`) no seu PC |
+| `MultiplayerBeta.js` | **Plugin / cliente.** Fica dentro do jogo. Faz login, mostra outros jogadores, chat, batalha em grupo | No jogo (navegador, Playtest ou celular) |
+| `server.js` | **Servidor.** Guarda contas, personagens e salvamentos (banco SQLite), repassa posições, chat, monstros e batalhas. Também entrega os arquivos do jogo para o navegador e informa a **versão do jogo** | Node.js, no seu PC/servidor |
+| `painel_servidor.py` | **Painel.** Janela para ligar/desligar o servidor, ver jogadores online, log, contas, personagens, publicar um link público, ativar o endereço fixo (Tailscale) e gerar o pacote do celular | Python/Tkinter (ou `.exe`) no seu PC |
 | `GERAR_EXE_PAINEL.bat` | **Gerador.** Instala as dependências e cria o `PainelServidor.exe` | Windows |
 
 ```
-                      ┌─────────────────────────────┐
-                      │   PAINEL  (PainelServidor)  │
-                      │  liga/desliga • log • contas│
-                      └──────────────┬──────────────┘
+                      ┌──────────────────────────────────────────┐
+                      │        PAINEL  (PainelServidor)          │
+                      │ liga/desliga • log • contas • publicar • │
+                      │ celular (Tailscale + pacote .zip)        │
+                      └──────────────┬───────────────────────────┘
                      inicia "node server.js"  │  lê o log (@@EVT) e o data.db (somente leitura)
                                              ▼
 ┌──────────────────┐   Socket.IO    ┌──────────────────────┐    ┌───────────────┐
 │ JOGO + PLUGIN    │◄──────────────►│   SERVIDOR           │───►│ data.db       │
 │ MultiplayerBeta  │  (login, chat, │   server.js (Node)   │    │ (SQLite)      │
 │ navegador/Playtest│  posições…)   └──────────┬───────────┘    └───────────────┘
-└──────────────────┘                           │ (opcional) entrega o jogo (GAME_DIR)
-        ▲                                      ▼
-        │            link público        ┌─────────────┐
-        └────────────────────────────────│ cloudflared │  (túnel gratuito da Cloudflare,
-          amigos abrem no navegador      └─────────────┘   iniciado pelo painel)
+│ /celular         │                           │ (opcional) entrega o jogo (GAME_DIR)
+└──────────────────┘                           ▼
+        ▲              link público      ┌─────────────┐   link temporário (muda a cada vez)
+        ├────────────────────────────────│ cloudflared │
+        │                                └─────────────┘
+        │              endereço fixo     ┌─────────────┐
+        └────────────────────────────────│  Tailscale  │   https://seu-pc.xxxx.ts.net (permanente)
+          celular (pacote) / navegador   │   Funnel    │
+                                         └─────────────┘
 ```
 
 **Em uma frase:** o painel liga o servidor; o servidor guarda tudo e conecta os jogadores; o plugin é o que o jogador usa dentro do jogo; o gerador transforma o painel em um `.exe` fácil de abrir.
 
-**Como o painel conversa com o servidor:** o painel inicia o `server.js` como um processo filho e lê o que ele imprime. Linhas que começam com `@@EVT {json}` são mensagens para o painel (servidor pronto, lista de jogadores online, nova conta, novo personagem). Para desligar, o painel envia a palavra `stop` ao servidor, que salva a posição de todos antes de fechar.
+**Como o painel conversa com o servidor:** o painel inicia o `server.js` como um processo filho e lê o que ele imprime. Linhas que começam com `@@EVT {json}` são mensagens para o painel (servidor pronto, lista de jogadores online, nova conta, novo personagem). Para desligar, o painel envia a palavra `stop` ao servidor, que salva a posição de todos antes de fechar. Para o pacote do celular, o painel também consulta `http://127.0.0.1:<porta>/__mp/build` para saber a versão atual do jogo.
 
 ---
 
@@ -124,6 +129,7 @@ MeuProjeto/
     ├── GERAR_EXE_PAINEL.bat
     ├── icone.ico              ← obrigatório para gerar o .exe
     ├── icone_64.png           ← obrigatório para gerar o .exe
+    ├── pacotes/               ← criado pelo painel: .zip do jogo para celular
     └── dist/PainelServidor.exe  ← criado pelo gerador
 ```
 
@@ -139,6 +145,7 @@ O gerador e o painel procuram a pasta do servidor automaticamente em `Servidor`,
 | **Node.js** | **22 ou mais novo** (LTS) | Rodar o servidor (usa o banco SQLite embutido `node:sqlite`) |
 | **Python** | 3.10+ com **tkinter** | Só para gerar o painel (marque "Add Python to PATH" e "tcl/tk and IDLE") |
 | **Windows** | 10/11 | Painel, gerador `.bat` e download do `cloudflared` |
+| **Tailscale** *(opcional)* | conta gratuita | Endereço fixo para o jogo do celular (aba **Celular**) |
 | Internet | — | `npm install`, `pip install` e publicação online |
 
 > O **servidor** (`server.js`) em si não depende do Windows; o **painel** e o **gerador** foram feitos para Windows.
@@ -160,7 +167,7 @@ O gerador e o painel procuram a pasta do servidor automaticamente em `Servidor`,
 1. Copie `MultiplayerBeta.js` para `Jogo/js/plugins/`.
 2. No RPG Maker MV: **Ferramentas → Gerenciador de Plugins**, adicione e **ative** `MultiplayerBeta`.
 3. Cadastre pelo menos um **ator** no Banco de Dados (cada ator vira uma classe jogável). Atores sem nome não aparecem.
-4. Ajuste os [parâmetros](#parâmetros-do-plugin) se precisar.
+4. Ajuste os [parâmetros](#parâmetros-do-plugin) se precisar. **Não preencha** o parâmetro *Versão do pacote (automático)*: o painel faz isso ao gerar o pacote do celular.
 
 ### Passo 4 — Preparar o servidor
 1. Coloque `server.js` na pasta `Servidor`.
@@ -187,13 +194,13 @@ Abra o `PainelServidor.exe`. Ele procura o servidor sozinho. Se aparecer aviso e
 ## 5. 🚀 Primeiro uso (resumo rápido)
 
 1. Abra o **PainelServidor.exe**.
-2. Aba **Configurações**: confira a **pasta do servidor** e (opcional, para jogar no navegador) escolha a **pasta do jogo**. Clique **SALVAR**.
+2. Aba **Configurações**: confira a **pasta do servidor** e (opcional, para jogar no navegador e gerar o pacote do celular) escolha a **pasta do jogo** (a do projeto do RPG Maker). Clique **SALVAR**.
 3. Clique **LIGAR SERVIDOR**. O selo muda para **● ONLINE**.
 4. Abra o jogo:
    - **Playtest do RPG Maker:** inicie o jogo pelo editor (o plugin conecta em `http://localhost:3000`); ou
    - **Navegador:** clique em **ABRIR NO NAVEGADOR** no painel (precisa da pasta do jogo configurada).
 5. Na tela de login do jogo: **Criar conta**, depois crie um **personagem** e entre.
-6. Para jogar com amigos pela internet: aba **Publicar Online → PUBLICAR ONLINE** e envie o link.
+6. Para jogar com amigos pela internet: aba **Publicar Online → PUBLICAR ONLINE** e envie o link; ou, para o **celular**, aba **Celular** (endereço fixo + pacote).
 
 ---
 
@@ -245,7 +252,7 @@ Verde = dentro do jogo; amarelo = ainda escolhendo personagem.
 Colunas: **ID**, **Personagem**, **Conta**, **Classe (ator)** (número do ator no banco do RPG Maker, ex.: `#1`), **Nível**, **Último mapa**, **Atualizado**, **Situação**. No topo: total de personagens e quantos estão dentro do jogo agora. O painel **não lê o campo de salvamento**.
 
 ### Aba **Publicar Online**
-Coloca o jogo na internet com um **link https gratuito** (túnel *Cloudflare quick tunnel*), sem abrir portas no roteador.
+Coloca o jogo na internet com um **link https gratuito e temporário** (túnel *Cloudflare quick tunnel*), sem abrir portas no roteador.
 
 1. Ligue o servidor.
 2. Configure a **pasta do jogo** (aba Configurações).
@@ -254,12 +261,41 @@ Coloca o jogo na internet com um **link https gratuito** (túnel *Cloudflare qui
 5. Envie o link aos amigos: eles jogam pelo navegador (computador ou celular).
 
 Detalhes importantes:
-- **O link muda a cada publicação** e deixa de funcionar quando você para a publicação ou o servidor.
+- **O link muda a cada publicação** e deixa de funcionar quando você para a publicação ou o servidor. Para um endereço que **não muda**, use a aba **Celular** (Tailscale).
 - O seu computador precisa ficar **ligado e sem suspensão** enquanto o jogo estiver no ar.
 - **Publicar automaticamente quando o servidor ligar:** caixa de seleção para fazer isso sem cliques.
 - ⚠️ **Qualquer pessoa com o link pode criar uma conta.** Compartilhe só com quem você confia. *(Código de convite está previsto para uma próxima etapa.)*
 - Se o download falhar, baixe `cloudflared-windows-amd64.exe` em [github.com/cloudflare/cloudflared/releases](https://github.com/cloudflare/cloudflared/releases) e salve como `cloudflared.exe` ao lado do painel.
 - Se o link demorar mais de 45 segundos, o painel avisa e encerra a tentativa.
+
+### Aba **Celular** *(novo no painel v1.2.0)*
+Prepara o jogo para rodar **dentro de um aplicativo no celular** (ex.: MaldiVes, no Android). Como o jogo do celular guarda o endereço do servidor dentro dele, o endereço precisa ser **fixo**. A aba tem dois passos:
+
+**1) Endereço fixo do servidor**
+
+| Elemento | Função |
+|----------|--------|
+| **Campo de endereço** | O endereço fixo que será gravado no pacote (deve começar com `http://` ou `https://`) |
+| **Salvar** | Guarda o endereço digitado em `painel_config.json` (`fixed_url`). Use se você já tem um endereço fixo próprio (ex.: um domínio) |
+| **Ativar com Tailscale** | Liga o **Tailscale Funnel** na porta do servidor e preenche o campo com `https://<nome-do-pc>.<rede>.ts.net`. Exige: servidor ONLINE, Tailscale instalado e conectado, e HTTPS + Funnel liberados na conta Tailscale |
+| **Parar** | Desliga o Funnel (`tailscale funnel reset`). Só fica ativo se foi este painel que ativou nesta sessão |
+
+O botão **Ativar com Tailscale** conversa com o programa do Tailscale pela linha de comando e trata os casos comuns: programa não encontrado (oferece abrir a página de download), Tailscale desconectado, MagicDNS desativado, **Funnel ainda não liberado na conta** (mostra o motivo e oferece abrir a página certa de liberação) e demora/recusa do comando.
+
+**2) Pacote para o celular**
+
+| Elemento | Função |
+|----------|--------|
+| **GERAR PACOTE PARA CELULAR** | Cria `pacotes/RPG-Online-celular-AAAAMMDD-HHMM.zip` ao lado do painel. Exige servidor **ONLINE**, **pasta do jogo** configurada e um endereço fixo (ou, se confirmado, o link temporário atual) |
+| **Abrir pasta dos pacotes** | Abre a pasta `pacotes` |
+
+O que o pacote contém e como é feito:
+- Uma pasta `RPG-Online/` com o jogo inteiro, **sem mexer no seu projeto** (só a cópia dentro do `.zip` é alterada).
+- Dentro da cópia de `js/plugins.js`, o painel escreve o **endereço do servidor** (`ServerURL`) e a **versão do jogo** (`BuildStamp`) nos parâmetros do plugin `MultiplayerBeta`. Se o plugin não estiver na lista ou estiver desligado (OFF), o painel avisa e não gera.
+- Ficam **de fora**: pastas `.git`, `node_modules`, `save`, `__MACOSX`, `.vscode`, `.idea`; arquivos `Game.rpgproject`, `package.json`, `Thumbs.db`, `.DS_Store`, `desktop.ini`; extensões `.rpgproject`, `.bak`, `.tmp`, `.log`.
+- Um `LEIA-ME.txt` com o passo a passo para o celular e o endereço/versão usados.
+- Depois de criar, o painel confere o `.zip` (integridade e se o endereço foi gravado), abre a pasta e mostra uma mensagem.
+- A **versão do jogo** vem do próprio servidor (`/__mp/build`), então o pacote e o servidor sempre calculam do mesmo jeito (veja [seção 8](#versão-do-jogo-pacotes-de-celular)).
 
 ### Aba **Configurações**
 
@@ -267,38 +303,52 @@ Detalhes importantes:
 |-------|--------|
 | **Porta do servidor** | De 1 a 65535 (padrão `3000`). Se mudar, veja [Porta diferente de 3000](#porta-diferente-de-3000) |
 | **Pasta do servidor** | Pasta que contém o `server.js` (botão **Procurar...**) |
-| **Pasta do jogo (navegador)** | *(Opcional)* pasta do projeto do RPG Maker ou do jogo exportado para Web, a que tem `index.html` e `js/rpg_core.js`. **Não pode conter a pasta do servidor** |
+| **Pasta do jogo (navegador e pacote do celular)** | Pasta do **projeto do RPG Maker** (a que tem `index.html` e `js/rpg_core.js`). **Não pode conter a pasta do servidor.** É a pasta usada para o navegador, para a publicação e para o pacote do celular |
 | **Ligar o servidor automaticamente ao abrir o painel** | Liga sozinho ao abrir |
 | **SALVAR** | Valida e grava. Se o servidor estiver ligado, é preciso desligar e ligar para aplicar |
 
 Mais abaixo, a aba mostra a versão do **Node.js** detectada (✔/✘), o local do banco (`data.db`) e o aviso de segurança.
 
 ### Fechar o painel
-Fechar a janela **desliga o servidor** (com confirmação) e o túnel. As posições dos jogadores são salvas antes.
+Fechar a janela **desliga o servidor** (com confirmação), o túnel e, se o painel tiver ativado, o **Funnel do Tailscale** (para o endereço público não ficar apontando para o nada). As posições dos jogadores são salvas antes.
 
 ### Arquivos criados ao lado do painel
 
-| Arquivo | Conteúdo |
-|---------|----------|
-| `painel_config.json` | Suas configurações (porta, pastas, ligar/publicar automático) |
+| Arquivo / pasta | Conteúdo |
+|-----------------|----------|
+| `painel_config.json` | Suas configurações (porta, pastas, ligar/publicar automático, `fixed_url` = endereço fixo) |
 | `servidor.log` | Histórico completo do log |
 | `painel_erro.log` | Erros do próprio painel |
 | `cloudflared.exe` | Programa do túnel (baixado na 1ª publicação) |
+| `pacotes/` | Pacotes `.zip` para celular já gerados |
 
 ---
 
-## 7. 🌐 Jogando: 3 formas de acessar
+## 7. 🌐 Jogando: 4 formas de acessar
 
 | Forma | Como | Para quem |
 |-------|------|-----------|
 | **Playtest do RPG Maker** | Abra o jogo pelo editor com o servidor ligado. O plugin usa `ServerURL` (padrão `http://localhost:3000`) | Você, testando |
 | **Navegador local** | Painel → **ABRIR NO NAVEGADOR** (`http://localhost:<porta>/`). Exige a pasta do jogo configurada | Você, ou rede local |
-| **Link público** | Painel → **Publicar Online** | Amigos pela internet |
+| **Link público (temporário)** | Painel → **Publicar Online** | Amigos pela internet |
+| **Celular (pacote + endereço fixo)** | Painel → aba **Celular** | Amigos no celular (Android + MaldiVes) |
 
 Quando o jogo é aberto no navegador (qualquer endereço `http/https`) e `ServerURL` está em `auto`, o plugin se conecta **ao mesmo endereço de onde o jogo foi carregado** — por isso o link público funciona sem configuração extra.
 
 ### Porta diferente de 3000
 Se mudar a porta no painel, no **Playtest** o plugin precisa saber: altere o parâmetro **URL do servidor** do plugin para `http://localhost:<nova porta>`. No navegador (`auto`) nada precisa mudar.
+
+### Celular (pacote + endereço fixo)
+Fluxo completo:
+1. No PC: ligue o servidor, aba **Celular → Ativar com Tailscale** (ou cole um endereço fixo seu e **Salvar**).
+2. **GERAR PACOTE PARA CELULAR** e envie o `.zip` ao celular.
+3. No celular: extraia o `.zip` (vai surgir a pasta `RPG-Online`) e abra essa pasta no aplicativo (MaldiVes). Precisa de internet (Wi-Fi ou dados): o jogo baixa o cliente de rede (`/socket.io/socket.io.js`) do servidor.
+4. Na tela de login deve aparecer **"Conectado!"**. Crie a conta e jogue.
+5. O PC precisa estar **ligado, com o servidor ONLINE e o Tailscale/Funnel ativo** enquanto alguém joga.
+
+**Trocar o endereço sem refazer o pacote:** em jogos de pacote (onde o endereço do servidor é diferente do endereço de onde o jogo foi aberto), a tela de login mostra **"Servidor: ... (alterar)"**. Tocando ali, o jogador cola um novo endereço, que fica guardado **naquele aparelho** (`localStorage`, chave `mp_server_url`) e vale mais que qualquer outra configuração. **Voltar ao padrão** apaga o endereço guardado.
+
+**Aviso de versão desatualizada:** o servidor calcula uma "versão do jogo" (impressão digital dos arquivos de `data/` e `js/`). O pacote guarda a versão de quando foi gerado. Ao entrar, se as versões forem diferentes, a **seleção de personagem** mostra um aviso amarelo (e uma mensagem no chat ao entrar) pedindo um pacote novo. Detalhes na [seção 8](#versão-do-jogo-pacotes-de-celular). No navegador/Playtest o aviso nunca aparece (não há versão gravada).
 
 ---
 
@@ -311,6 +361,7 @@ Se mudar a porta no painel, no **Playtest** o plugin precisa saber: altere o par
 - Controla o estado dos **monstros** (livre / lutando / derrotado) e o renascimento.
 - Intermedia a **batalha em grupo** (pedidos, comandos e quadros de vídeo).
 - Entrega os **arquivos do jogo** para o navegador (opcional), com cache e compressão gzip.
+- Calcula a **versão do jogo** e a informa no login e em `/__mp/build`.
 - Desliga com segurança (salva a posição de todos e fecha o banco).
 
 ### Variáveis de ambiente (o painel define por você)
@@ -318,11 +369,20 @@ Se mudar a porta no painel, no **Playtest** o plugin precisa saber: altere o par
 | Variável | Padrão | Função |
 |----------|--------|--------|
 | `PORT` | `3000` | Porta do servidor |
-| `GAME_DIR` | vazio | Pasta do jogo a ser entregue ao navegador |
+| `GAME_DIR` | vazio | Pasta do jogo a ser entregue ao navegador (e usada para calcular a versão do jogo) |
 | `PAINEL` | — | `1` = o servidor desliga junto se o painel fechar bruscamente |
 | `COOP_ASK_MS` | `20000` | Tempo (ms) que o anfitrião tem para aceitar um pedido de ajuda |
+| `MIN_PROTOCOL` | `0` | Jogos com protocolo **menor** que este valor são recusados no login ("Seu jogo está muito desatualizado..."). Subir só quando houver mudança incompatível entre plugin e servidor |
+| `BUILD_CACHE_MS` | `20000` | Por quanto tempo (ms) o servidor reaproveita a versão do jogo já calculada antes de recalcular |
 
 Rodando sem o painel: `node server.js` (no Windows: `set PORT=3000` e `set GAME_DIR=C:\caminho\do\jogo` antes, se quiser).
+
+### Versão do jogo (pacotes de celular)
+- A versão é um *hash* (SHA-1, 10 caracteres) dos arquivos das pastas `data/` e `js/` do `GAME_DIR`, em ordem de nome. **Mudar mapa, evento, banco de dados ou plugin muda a versão.** Mudar só imagem/áudio (pastas `img/`, `audio/`) **não** muda.
+- **Ficam de fora do cálculo:** `js/plugins.js` (muda de um pacote para outro, pois leva o endereço), as pastas `.git`, `node_modules`, `save`, `__MACOSX`, `.vscode`, `.idea`, os arquivos `Game.rpgproject`, `package.json`, `Thumbs.db`, `.DS_Store`, `desktop.ini` e as extensões `.rpgproject`, `.bak`, `.tmp`, `.log`. É a **mesma lista** que o painel deixa de fora do pacote; assim a versão do pacote extraído é igual à do servidor.
+- O resultado é guardado em cache por `BUILD_CACHE_MS` (20 s). Depois de editar o jogo, a versão nova só aparece após esse tempo.
+- Sem `GAME_DIR`, a versão é vazia e o aviso de desatualizado nunca dispara.
+- **Endereço HTTP `GET /__mp/build`** (usado pelo painel): responde `{"build":"…","protocol":1}`. Só funciona com `GAME_DIR` definido.
 
 ### Regras de contas e personagens
 
@@ -376,26 +436,35 @@ Quando `GAME_DIR` está definido, o servidor entrega os arquivos com `Cache-Cont
 | **Classes = atores** | Cada ator do Banco de Dados vira uma classe na criação |
 | **Nome do personagem** | O nome exibido no jogo é o do **personagem**, não o da conta |
 | **Jogadores no mapa** | Vê os outros jogadores do mesmo mapa (sprite, direção, velocidade) com nome sobre a cabeça |
-| **Chat global** | `T` abre, `Enter` envia, `Esc` cancela |
+| **Chat global** | `T` abre, `Enter` envia, `Esc` cancela. **Também há o botão 💬 fixo na tela e o botão "Enviar"** (funcionam com o teclado virtual do celular) |
 | **Salvamento no servidor** | Automático (comprimido com LZString quando disponível). "Salvar" do menu vira **"Trocar personagem"** |
 | **NPCs sincronizados** | Eventos com `<sync>` se movem igual para todos |
 | **Monstros** | Eventos com `<monster>`: um jogador por vez, renascem depois |
 | **Batalha em grupo** | Amigo entra na sua batalha e vê a luta animada |
 | **Ícone de batalha** | Quem luta mostra espadas para os outros |
 | **Reconexão** | Se a conexão cair, volta ao login com o aviso "Conexão com o servidor perdida." |
+| **Trocar o servidor no aparelho** | Em jogos de pacote, a tela de login mostra "Servidor: ... (alterar)" para colar um novo endereço |
+| **Aviso de versão desatualizada** | Aviso amarelo na seleção de personagem (e no chat) se o pacote for mais antigo que o jogo do servidor |
 
 ### Parâmetros do plugin
 
 | Parâmetro | Padrão | Descrição |
 |-----------|:------:|-----------|
-| **URL do servidor** (`ServerURL`) | `auto` | `auto` usa o endereço de onde o jogo foi aberto (navegador/link). No Playtest/executável, use `http://localhost:3000` ou o link publicado |
+| **URL do servidor** (`ServerURL`) | `auto` | `auto` usa o endereço de onde o jogo foi aberto (navegador/link). No Playtest/executável, use `http://localhost:3000` ou o link publicado. Nos pacotes de celular, o painel escreve aqui o endereço fixo |
+| **Versão do pacote (automático)** (`BuildStamp`) | vazio | Preenchido **sozinho pelo painel** ao gerar o pacote do celular. **Não mexa.** Vazio = nunca mostra o aviso de desatualizado |
 | **Mostrar meu próprio nome** (`ShowOwnName`) | `true` | Exibe o nome do seu personagem sobre a própria cabeça |
 | **Batalha em grupo** (`CoopBattle`) | `true` | Permite entrar na batalha de um amigo |
 | **Quadros por segundo do vídeo** (`CoopFps`) | `10` | 2 a 20. Mais = mais fluido e mais internet |
 | **Tamanho do vídeo (%)** (`CoopScale`) | `75` | 25 a 100. Menos = mais leve |
 | **Qualidade do vídeo (%)** (`CoopQuality`) | `60` | 20 a 95 (JPEG). Menos = mais leve |
 
-Constantes internas: `MAX_SLOTS = 3` e `AUTOSAVE_MS = 30000`.
+Constantes internas: `MAX_SLOTS = 3`, `AUTOSAVE_MS = 30000` e `PROTOCOL = 1` (versão da "conversa" com o servidor; enviada no login).
+
+### Qual endereço de servidor o plugin usa (da maior para a menor prioridade)
+1. Endereço digitado pelo jogador em **"(alterar)"** na tela de login (guardado no aparelho, `localStorage`: `mp_server_url`).
+2. Se o jogo foi aberto em `http/https` e `ServerURL` é `auto` (ou aponta para `localhost`/`127.0.0.1`): o **mesmo endereço de onde o jogo veio**.
+3. Se `ServerURL` está vazio/`auto` fora do navegador: `http://localhost:3000`.
+4. Caso contrário: o valor de `ServerURL` (é o caso do pacote de celular).
 
 ### Notetags (campo **Nota** do evento)
 
@@ -422,7 +491,7 @@ Estados (controlados pelo servidor): livre (`idle`), alguém lutando (`fight`), 
 1. **Login:** usuário (até 16) e senha → **Entrar**, ou **Criar conta**.
 2. **Seleção:** em slot vazio, **Criar personagem**: nome (3 a 16), classe com ◀ ▶, **Criar**.
 3. **Jogo:** a conta serve só para entrar; o nome mostrado é o do personagem.
-4. **Chat:** `T` escreve, `Enter` envia, `Esc` cancela (120 caracteres). Fechado, mostra só as mensagens dos últimos 12 s; aberto, todas (últimas 50).
+4. **Chat:** `T` ou o botão **💬** abre; `Enter` ou **Enviar** envia; `Esc` ou tocar fora cancela (120 caracteres). Fechado, mostra só as mensagens dos últimos 12 s; aberto, todas (últimas 50). O chat fica no canto superior esquerdo da tela do jogo.
 5. **Trocar de personagem:** menu → **"Trocar personagem"** (salva antes de sair).
 
 ### Salvamento
@@ -474,7 +543,7 @@ Dê dois cliques e ele cuida de tudo em **6 etapas**:
 **Dicas**
 - O `.exe` procura a pasta do servidor sozinho. Se você o mover para longe, escolha a pasta em **Configurações**.
 - Se o ícone do `.exe` parecer o antigo, é o cache do Windows: copie o `.exe` para outro lugar ou reinicie o Explorador.
-- Os arquivos de configuração e log ficam **ao lado do `.exe`**.
+- Os arquivos de configuração, log e a pasta `pacotes` ficam **ao lado do `.exe`**.
 
 ---
 
@@ -485,8 +554,11 @@ Dê dois cliques e ele cuida de tudo em **6 etapas**:
 - O servidor **não entrega** `.db`, `.log`, `.rpgproject` nem caminhos ocultos (`.git`, `.env`), e recusa servir uma pasta de jogo que contenha o servidor.
 - Limite de tentativas de login/registro e limite de velocidade no chat.
 - ⚠️ **O link público é aberto a quem o receber**, e qualquer pessoa com ele pode criar conta. Compartilhe só com quem confia.
-- ⚠️ O túnel expõe o **seu computador** como servidor enquanto estiver no ar; mantenha o Windows atualizado.
-- O servidor aceita conexões de qualquer origem (CORS `*`), necessário para o jogo funcionar em vários endereços.
+- ⚠️ **O endereço fixo (Tailscale Funnel) é público e permanente**: além de ser o endereço do pacote do celular, **qualquer pessoa que descobrir o endereço pode abrir o jogo no navegador e criar conta**. Não divulgue; use **Parar** (ou feche o painel) quando não estiver jogando.
+- ⚠️ O túnel e o Funnel expõem o **seu computador** como servidor enquanto estiverem no ar; mantenha o Windows atualizado.
+- O endereço `/__mp/build` revela apenas a versão (hash curto) do jogo e do protocolo; não expõe arquivos.
+- O pacote do celular contém **o jogo inteiro** e o endereço do servidor: envie só a quem você confia.
+- O servidor aceita conexões de qualquer origem (CORS `*`), necessário para o jogo funcionar em vários endereços (e dentro de aplicativos de celular).
 
 ---
 
@@ -498,7 +570,7 @@ Referência para quem modifica o plugin ou o servidor. Eventos com *callback* re
 
 | Evento | Dados | Resposta | Quando |
 |--------|-------|:--------:|--------|
-| `register` / `login` | `{ username, password }` | `{ ok, username?, error? }` | Tela de login (timeout 8 s) |
+| `register` / `login` | `{ username, password, proto, build }` (`proto` = protocolo do plugin; `build` = `BuildStamp` do pacote, vazio fora do celular) | `register`: `{ ok, error? }` · `login`: `{ ok, username?, build?, protocol?, error? }` | Tela de login (timeout 8 s) |
 | `logout` | — | — | Sair da conta |
 | `chars:list` | `{}` | `{ ok, max, chars: [{ id, name, actorId, level, mapName }] }` | Lista os personagens |
 | `chars:create` | `{ name, actorId }` | `{ ok, error? }` | Cria personagem |
@@ -521,6 +593,8 @@ Referência para quem modifica o plugin ou o servidor. Eventos com *callback* re
 | `coop:frame` | `ArrayBuffer` (JPEG) | — | Quadro de vídeo (volátil) |
 | `coop:leave` | — | — | Ajudante sai |
 
+**Regras do login:** se `proto` for menor que `MIN_PROTOCOL` do servidor, o login é recusado ("Seu jogo está muito desatualizado. Peça o pacote novo ao administrador."). O plugin compara o `build` recebido com o seu `BuildStamp`: se ambos existem e são diferentes, marca `MP.outdated = true`.
+
 ### Servidor → Cliente
 
 | Evento | Dados | Efeito |
@@ -539,6 +613,9 @@ Referência para quem modifica o plugin ou o servidor. Eventos com *callback* re
 | `coop:frame` | `ArrayBuffer` | Quadro de vídeo |
 | `coop:msg` | `{ kind, from?, data }` | Mensagens da batalha em grupo (`join`, `left`, `end`, estado, turno, log…) |
 
+### HTTP (servidor → painel)
+`GET /__mp/build` → `{ "build": "<hash de 10 caracteres>", "protocol": 1 }` (sem cache; exige `GAME_DIR`).
+
 ### Servidor → Painel (saída padrão)
 Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register` (`username`), `character` (`name`, `account`). Entrada padrão: `stop` desliga o servidor.
 
@@ -550,30 +627,32 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 
 | Bloco | Funções / classes principais |
 |-------|------------------------------|
-| Conexão | `resolveServerUrl`, `MP.connect`, `MP.init`, `MP.logout`, `MP.leaveWorld` |
+| Conexão | `resolveServerUrl` (agora com prioridade para o endereço guardado no aparelho), `MP.connect`, `MP.init`, `MP.logout`, `MP.leaveWorld` |
+| Versão | constantes `PROTOCOL` e `BUILD`, `MP.outdated` (definido no login em `Scene_Login.submit`; usado em `Scene_CharSelect.buildBox` e `enter`) |
 | Salvamento | `MP.canSave`, `MP.saveNow`, `MP.enterWorld` |
-| Chat | `MP.chatCreate`, `chatDestroy`, `chatLayout`, `chatRefresh`, `chatAdd`, `chatOpenInput`, `chatClose` |
+| Chat | `MP.chatCreate` (agora com botão 💬 e botão Enviar), `chatDestroy`, `chatLayout`, `chatRefresh`, `chatAdd`, `chatOpenInput`, `chatClose` |
 | NPCs | `MP.becomeAuth`, `applyNpcs`, `sendNpcs`, `Game_Event.mpIsSync`, `mpFollowing`, `mpStep` |
 | Monstros | `Game_Event.mpIsMonster`, `mpRespawnSecs`, `mpFrozen`, `mpRevive`, `mpSetMState`, `MP.applyMonsters`, `MP.claimMonster`, hooks em `command301` e `BattleManager.endBattle` |
 | Batalha em grupo (anfitrião) | `MP.coopHostSend`, `coopSnapshot`, `coopSendState`, `coopCaptureFrame`, `coopAdd`, `coopRemove`, `coopBuildCommands`, `coopAskCommands`, `coopCommand`, `coopHostEnd`, `coopHostPrompt` |
 | Batalha em grupo (ajudante) | `MP.coopRequest`, `coopStart`, `coopClose`, `coopLeave`, `coopBuildOverlay`, `coopFrame`, `coopRender`, `coopShowTurn`, `coopPick`, `coopChooseTarget`, `coopSendCommand`, `coopFinish`, `coopGuestMsg`, `coopTick` |
 | Jogadores remotos | `MP.applyState`, `MP.sendState`, `Game_RemotePlayer`, `Spriteset_Map.updateRemoteSprites` |
 | Nome e ícone | `Sprite_Character.updateMPName`, `updateMPIcon`, `battleIconBitmap` |
-| Cenas | `Scene_Login`, `Scene_CharSelect` (lista, criação, exclusão) |
+| Cenas | `Scene_Login` (inclui `askServerUrl`), `Scene_CharSelect` (lista, criação, exclusão, aviso de versão) |
 | Menu | `Window_MenuCommand.addSaveCommand`, `Scene_Menu.commandMPChars` |
 
 ### `server.js`
 
 | Bloco | Funções / elementos principais |
 |-------|-------------------------------|
-| Entrega do jogo | `serveGame` (cache, gzip, `Range`, bloqueios), `GAME_DIR`, `MIME`, `BLOCKED_EXT` |
+| Entrega do jogo | `serveGame` (cache, gzip, `Range`, bloqueios, rota `/__mp/build`), `GAME_DIR`, `MIME`, `BLOCKED_EXT` |
+| Versão do jogo | `PROTOCOL`, `MIN_PROTOCOL`, `computeBuild`, `getBuild`, `buildCache`, `BUILD_SKIP_DIRS`, `BUILD_SKIP_FILES`, `BUILD_SKIP_EXT` |
 | Comunicação com o painel | `evt`, `snapshot` |
 | Banco | `accounts`, `characters`, consultas `q` e `qc`, `hashPassword`, `persistPos` |
 | Estado em memória | `players`, `onlineAccounts`, `mapAuth`, `mapNpcs`, `monsters`, `coop`, `coopAsks`, `chatHistory` |
 | NPCs / regente | `handOverAuthority`, `clearMapIfEmpty`, eventos `npc:*`, `authority` |
 | Monstros | `monsterList`, `setMonster`, `broadcastMonsters`, `freeMonstersOf`, eventos `monster:*` |
 | Batalha em grupo | `setBattle`, `coopOf`, `coopGuestLeft`, `coopHostGone`, eventos `coop:*` |
-| Contas e personagens | eventos `register`, `login`, `logout`, `chars:*`, `enter`, `char:save` |
+| Contas e personagens | eventos `register`, `login` (confere `proto`, devolve `build`/`protocol`), `logout`, `chars:*`, `enter`, `char:save` |
 | Mundo | eventos `state`, `chat`, `battle`, `disconnect`, `leaveWorld` |
 | Ciclo de vida | `httpServer.listen`, `shutdown`, leitura de `stop` pela entrada padrão |
 
@@ -581,12 +660,14 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 
 | Bloco | Funções / classes principais |
 |-------|------------------------------|
-| Configuração | `load_config`, `save_config`, `DEFAULT_CONFIG`, `find_server_dir`, `valid_game`, `has_server`, `node_version` |
+| Configuração | `load_config`, `save_config`, `DEFAULT_CONFIG` (inclui `fixed_url`), `find_server_dir`, `valid_game`, `has_server`, `node_version` |
 | Banco (somente leitura) | `read_accounts`, `read_characters` |
 | Servidor | `ServerManager` (`start`, `stop`, `stop_sync`, `kill`) |
 | Publicação | `TunnelManager`, `download_cloudflared`, `find_cloudflared`, `start_publish`, `stop_publish` |
-| Interface | `App`: `build_ui`, `build_publish`, `build_settings`, `render_players`, `render_accounts`, `render_characters`, `update_ui` |
-| Eventos | `poll`, `on_line`, `on_event`, `on_exit`, `on_tunnel_item` |
+| Pacote do celular | `PackageError`, `PKG_EXCLUDE_DIRS/FILES/EXT`, `PKG_STORED_EXT`, `PKG_TOP`, `patch_plugins_js`, `package_readme`, `build_package`, `fetch_build`; interface: `generate_package`, `open_packages`, `update_mobile_ui` |
+| Endereço fixo (Tailscale) | `TailscaleError`, `find_tailscale`, `run_cmd`, `tailscale_enable`, `tailscale_reset`; interface: `enable_tailscale`, `disable_tailscale`, `save_fixed_url` |
+| Interface | `App`: `build_ui`, `build_publish`, `build_mobile`, `build_settings`, `render_players`, `render_accounts`, `render_characters`, `update_ui` |
+| Eventos | `poll`, `on_line`, `on_event`, `on_exit`, `on_tunnel_item` (também trata `pkg`, `pkg_ok`, `pkg_err`, `ts_ok`, `ts_err`, `ts_off`) |
 
 ---
 
@@ -604,15 +685,20 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 - `Graphics.render`: captura quadros quando há ajudantes.
 - `Game_Player.canMove`, `Scene_Map.isMenuEnabled`: bloqueados enquanto é ajudante.
 - `Game_Map.setup`, `Scene_Map.start/update`, `Scene_Battle.create/terminate`, `Spriteset_Map`, `Sprite_Character`, `Game_Event.update`: sincronização, salvamento e sprites remotos.
+- O chat (campo de texto, botão 💬 e botão Enviar) é feito com elementos HTML sobre a tela do jogo e usa `Input.clear()` ao abrir. A versão 1.0 do plugin não acrescentou novas alterações ao núcleo.
 
 ---
 
 ## 16. ⚠️ Limitações conhecidas
 
-- Plugin em **beta (0.9)**; para **RPG Maker MV** (não testado em MZ).
+- Plugin **v1.0**, ainda sem testes em todos os aparelhos; para **RPG Maker MV** (não testado em MZ).
 - Painel e gerador são para **Windows**.
-- O link público **muda** a cada publicação e exige o PC ligado.
-- Sem código de convite: quem tem o link pode criar conta.
+- O link público (Cloudflare) **muda** a cada publicação e exige o PC ligado.
+- O **Tailscale Funnel** é um recurso em **beta**, com limite de banda não divulgado pelo Tailscale; a batalha em grupo (vídeo) pode ser afetada. O PC precisa ficar ligado, com servidor e Funnel ativos.
+- O botão **Parar** do Tailscale só fica ativo na sessão do painel que ativou o Funnel. Se o painel fechar de forma abrupta, o Funnel pode continuar ligado (use `tailscale funnel reset` no CMD).
+- O jogo do celular foi pensado para **Android + MaldiVes**; o funcionamento de login, teclado e toque dentro do MaldiVes **ainda precisa ser confirmado em aparelho real**. O celular precisa de internet (o cliente de rede é baixado do servidor a cada abertura).
+- O aviso de **versão desatualizada** só considera `data/` e `js/` (imagens e áudios não contam) e depende do cache de 20 s do servidor.
+- Sem código de convite: quem tem o link ou o endereço fixo pode criar conta.
 - Jogadores remotos **atravessam** objetos e eventos.
 - O ajudante **não ouve os efeitos sonoros** da batalha (só a música), **não usa itens** e não recebe ouro/itens.
 - Um jogador por vez luta com cada monstro.
@@ -664,6 +750,41 @@ Baixe manualmente em github.com/cloudflare/cloudflared/releases e salve como `cl
 **O link parou de funcionar**
 O túnel caiu, a publicação foi parada ou o servidor foi desligado. Publique de novo (o link novo será diferente).
 
+### Celular, Tailscale e pacote
+
+**"O Tailscale (gratuito) não foi encontrado neste computador"**
+Instale em tailscale.com/download, entre na conta e clique de novo em **Ativar com Tailscale**.
+
+**"O Tailscale não está conectado (estado: ...)"**
+Abra o programa Tailscale e faça login.
+
+**"O Tailscale não informou o nome deste computador"**
+Ative o **MagicDNS** no painel de administração do Tailscale.
+
+**"Falta liberar o Funnel (e o HTTPS) na sua conta Tailscale"**
+Aceite abrir a página que o painel oferece, libere o HTTPS e o Funnel e clique de novo em **Ativar com Tailscale**.
+
+**"Ligue o servidor primeiro" ao ativar o Tailscale ou gerar o pacote**
+As duas ações exigem o servidor ONLINE.
+
+**"Escolha a Pasta do jogo..." ao gerar o pacote**
+Configure em **Configurações** a pasta do **projeto do RPG Maker** (não a de outra cópia/versão do jogo).
+
+**"Não consegui falar com o servidor" / "O servidor não informou a versão do jogo"**
+Servidor desligado, ou a pasta do jogo não está configurada/válida. Corrija em **Configurações** e reinicie o servidor.
+
+**"O plugin MultiplayerBeta não está na lista de plugins" / "está desligado (OFF)"**
+No RPG Maker, Gerenciador de Plugins: adicione e ative o `MultiplayerBeta`, salve o projeto e gere o pacote de novo.
+
+**Pacote gerado logo depois de editar o jogo já abre com aviso de "desatualizado"**
+O servidor guarda a versão por 20 s. Espere ~30 s após salvar no editor e gere de novo.
+
+**O celular mostra o aviso amarelo de versão nova**
+O jogo mudou (`data/` ou `js/`) depois do pacote. Gere e envie um pacote novo. Se o aviso aparece "sem motivo", confira se a pasta do jogo configurada no painel é a mesma do projeto usado no servidor.
+
+**O endereço fixo mudou / não funciona mais**
+Na tela de login do celular, toque em **(alterar)** ao lado de "Servidor" e cole o endereço novo.
+
 ### Gerador (`.bat`)
 
 **"ERRO: faltam os arquivos icone.ico e icone_64.png"**
@@ -682,6 +803,9 @@ Confirme que o servidor está ONLINE e a **URL do servidor** do plugin está cer
 
 **"O servidor não respondeu. Tente de novo."**
 O servidor demorou mais de 8 s. Verifique a rede e o log do painel.
+
+**"Seu jogo está muito desatualizado. Peça o pacote novo ao administrador."**
+O servidor está com `MIN_PROTOCOL` maior que o do jogo. Gere um pacote novo (e use o plugin atualizado).
 
 **"Usuário: 3 a 16 letras, números ou _ (sem espaços)."** / **"A senha precisa ter de 6 a 64 caracteres."**
 Regras de criação de conta (seção 8).
@@ -711,7 +835,7 @@ Reduza `CoopFps`, `CoopScale` e `CoopQuality`, ou desligue `CoopBattle`.
 
 ## 18. 📤 Subindo para o GitHub (`.gitignore`)
 
-**Não suba** contas, salvamentos, logs, configurações pessoais nem dependências. Crie um arquivo `.gitignore` na raiz do repositório com:
+**Não suba** contas, salvamentos, logs, configurações pessoais, pacotes gerados nem dependências. Crie um arquivo `.gitignore` na raiz do repositório com:
 
 ```gitignore
 # Banco de dados com contas e personagens
@@ -731,13 +855,33 @@ painel_config.json
 painel_erro.log
 servidor.log
 cloudflared.exe
+
+# Pacotes do jogo para celular (contêm o jogo inteiro e o seu endereço de servidor)
+pacotes/
 ```
 
-> Atenção: se o jogo (pasta `Jogo`) estiver no mesmo repositório, não inclua arquivos pessoais do projeto do RPG Maker que você não queira publicar. Os arquivos `icone.ico` e `icone_64.png` **devem** ser incluídos, pois o gerador depende deles.
+> Atenção: se o jogo (pasta `Jogo`) estiver no mesmo repositório, não inclua arquivos pessoais do projeto do RPG Maker que você não queira publicar. O `painel_config.json` agora guarda também o seu **endereço fixo** (`fixed_url`): não o publique. Os arquivos `icone.ico` e `icone_64.png` **devem** ser incluídos, pois o gerador depende deles.
 
 ---
 
 ## 19. 📋 Changelog
+
+### Plugin — v1.0
+- **Chat no celular:** botão 💬 sempre visível (abre/fecha o chat) e botão **Enviar**, que funcionam com o teclado virtual; tocar fora fecha o chat sem enviar. `T`, `Enter` e `Esc` continuam funcionando no computador.
+- **Trocar o servidor no aparelho:** na tela de login de um jogo de pacote aparece "Servidor: ... (alterar)"; o endereço digitado é guardado no aparelho (`localStorage`, `mp_server_url`) e tem prioridade sobre o parâmetro `ServerURL`. Há "Voltar ao padrão".
+- **Aviso de versão desatualizada:** novo parâmetro `BuildStamp` (preenchido pelo painel ao gerar o pacote). O login envia `proto` e `build`; se o `build` do servidor for diferente do do pacote, a seleção de personagem mostra um aviso amarelo e o chat avisa ao entrar.
+- Por quê: permitir jogar pelo celular (app MaldiVes) com um pacote do jogo que não precisa ser regerado a cada mudança de endereço e que avisa quando fica velho.
+
+### Painel do Servidor — V1.2.0
+- Nova aba **Celular**: botão **Ativar com Tailscale** (endereço fixo `https://...ts.net` via Funnel, com tratamento de erros e link para liberar o Funnel), **Parar**, campo para colar um endereço fixo próprio e **Salvar**.
+- Botão **GERAR PACOTE PARA CELULAR**: cria um `.zip` (pasta `pacotes/`) com o jogo e o endereço/versão gravados em `js/plugins.js` (sem alterar o projeto), deixando de fora arquivos do editor, saves e backups, mais um `LEIA-ME.txt`. O `.zip` é conferido depois de criado.
+- Nova configuração `fixed_url` em `painel_config.json`. Ao fechar o painel, o Funnel ativado por ele é desligado.
+- Por quê: ter um endereço permanente para o celular e remover o trabalho manual de editar arquivos para cada pacote.
+
+### Servidor — v1.1
+- Cálculo da **versão do jogo** (`computeBuild`/`getBuild`, cache de 20 s) com a mesma lista de exclusões do pacote do painel (corrige um erro em que um arquivo de backup contava na versão e todo celular aparecia como "desatualizado").
+- Nova rota HTTP `GET /__mp/build` (usada pelo painel) e login devolvendo `build` e `protocol`; login confere o `proto` do jogo contra `MIN_PROTOCOL`.
+- Novas variáveis de ambiente `MIN_PROTOCOL` e `BUILD_CACHE_MS`.
 
 ### Painel do Servidor — V1.1.0
 Abas Jogadores Online, Log em Tempo Real, Contas Cadastradas, Personagens, Publicar Online e Configurações. Publicação com túnel Cloudflare (download automático do `cloudflared`, publicar automaticamente), pasta do jogo para navegador, ligar automaticamente ao abrir.
