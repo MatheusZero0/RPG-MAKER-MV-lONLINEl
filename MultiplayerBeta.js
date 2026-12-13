@@ -1,8 +1,8 @@
 //=============================================================================
-// MultiplayerBeta.js  (v1.0)
+// MultiplayerBeta.js  (v1.1)
 //=============================================================================
 /*:
- * @plugindesc v1.0 Multiplayer online - Login, personagens, NPCs, chat, monstros, batalha em grupo, jogo pela internet e pelo celular
+ * @plugindesc v1.1 Multiplayer online - Login, personagens, NPCs, chat, monstros, batalha em grupo, jogo pela internet e pelo celular (toque + controle na tela)
  * @author Você
  *
  * @param ServerURL
@@ -365,9 +365,10 @@
     var send = el('button',
       'display:none;margin-left:4px;padding:6px 10px;font-size:14px;border-radius:4px;cursor:pointer;' +
       'border:1px solid #c9a24b;background:#2d6a3a;color:#fff;', 'Enviar');
-    ['mousedown', 'touchstart'].forEach(function (ev) {   // não deixa o teclado do celular fechar antes do toque
-      send.addEventListener(ev, function (e) { e.preventDefault(); });
-    });
+    // não deixa o teclado fechar antes do toque. No celular o envio é feito ao soltar o dedo (touchend):
+    // cancelar o "touchstart" faria o navegador descartar o clique e o botão não funcionaria
+    send.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    send.addEventListener('touchend', function (e) { e.preventDefault(); MP.chatClose(true); });
     send.addEventListener('click', function () { MP.chatClose(true); });
     // botão fixo na tela: abre/fecha o chat (no celular não há tecla T)
     var toggle = el('button',
@@ -391,9 +392,11 @@
     MP.chatLines = [];
     MP.chatLayout();
     MP._chatTimer = setInterval(function () { MP.chatLayout(); MP.chatRefresh(); }, 400);
+    MP.dpadCreate();
   };
 
   MP.chatDestroy = function () {
+    MP.dpadDestroy();
     if (MP._chatTimer) { clearInterval(MP._chatTimer); MP._chatTimer = null; }
     if (MP.chatBox && MP.chatBox.parentNode) MP.chatBox.parentNode.removeChild(MP.chatBox);
     MP.chatBox = MP.chatLog = MP.chatInput = MP.chatSend = null;
@@ -464,6 +467,140 @@
     Input.clear();
     if (send && text.trim() && MP.socket) MP.socket.emit('chat', { text: text });
     MP.chatRefresh();
+  };
+
+  //---------------------------------------------------------------------------
+  // Controle na tela (D-pad) para celular
+  //  - botão 🎮 no canto superior direito liga/desliga (a escolha fica guardada no aparelho)
+  //  - ligado: aparecem setas + OK + MENU, e tocar no mapa NÃO move o personagem
+  //  - desligado: volta ao toque normal do RPG Maker
+  //---------------------------------------------------------------------------
+  MP.dpadOn = false;
+  MP.dpadHeld = {};
+  var DPAD_KEY = 'mp_dpad';
+
+  MP.dpadPress = function (key, down) {
+    if (down) {
+      if (MP.chatOpen) return;
+      MP.dpadHeld[key] = true;
+      Input._currentState[key] = true;
+    } else if (MP.dpadHeld[key]) {
+      delete MP.dpadHeld[key];
+      Input._currentState[key] = false;
+    }
+  };
+
+  MP.dpadReleaseAll = function () {
+    for (var k in MP.dpadHeld) Input._currentState[k] = false;
+    MP.dpadHeld = {};
+  };
+
+  MP.dpadSet = function (on, save) {
+    MP.dpadOn = !!on;
+    if (save !== false) { try { window.localStorage.setItem(DPAD_KEY, MP.dpadOn ? '1' : '0'); } catch (e) { /* ignora */ } }
+    if (MP.dpadPad) MP.dpadPad.style.display = MP.dpadOn ? 'block' : 'none';
+    if (MP.dpadToggle) {
+      MP.dpadToggle.style.background = MP.dpadOn ? 'rgba(45,106,58,0.9)' : 'rgba(10,20,40,0.65)';
+      MP.dpadToggle.title = MP.dpadOn ? 'Controle na tela: ligado' : 'Controle na tela: desligado';
+    }
+    if (!MP.dpadOn) MP.dpadReleaseAll();
+    if (window.$gameTemp && $gameTemp.clearDestination) $gameTemp.clearDestination();   // cancela caminhada por toque
+    MP.dpadLayout();
+  };
+
+  // liga um botão a uma tecla do RPG Maker (toque, mouse e multitoque)
+  function dpadBind(b, key) {
+    function down(e) { e.preventDefault(); MP.dpadPress(key, true); }
+    function up(e) { e.preventDefault(); MP.dpadPress(key, false); }
+    var opt = { passive: false };
+    try {
+      b.addEventListener('touchstart', down, opt);
+      b.addEventListener('touchend', up, opt);
+      b.addEventListener('touchcancel', up, opt);
+    } catch (err) {
+      b.addEventListener('touchstart', down);
+      b.addEventListener('touchend', up);
+      b.addEventListener('touchcancel', up);
+    }
+    b.addEventListener('mousedown', down);
+    b.addEventListener('mouseup', up);
+    b.addEventListener('mouseleave', up);
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
+  var DPAD_BTN_CSS =
+    'position:absolute;display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
+    'color:#fff;font-family:GameFont,sans-serif;background:rgba(10,20,40,0.55);' +
+    'border:2px solid rgba(201,162,75,0.85);user-select:none;-webkit-user-select:none;' +
+    '-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent;cursor:pointer;';
+
+  MP.dpadCreate = function () {
+    if (MP.dpadBox) return;
+    var box = el('div', 'position:fixed;left:0;top:0;width:0;height:0;z-index:95;');
+    var toggle = el('div', DPAD_BTN_CSS.replace('position:absolute', 'position:fixed') +
+      'width:40px;height:32px;border-radius:16px;font-size:18px;', '🎮');
+    toggle.addEventListener('click', function () { MP.dpadSet(!MP.dpadOn); });
+    var pad = el('div', 'display:none;');
+    var parts = {};
+    [['up', '▲'], ['left', '◀'], ['right', '▶'], ['down', '▼']].forEach(function (a) {
+      var b = el('div', DPAD_BTN_CSS + 'border-radius:10px;font-size:22px;', a[1]);
+      dpadBind(b, a[0]);
+      pad.appendChild(b);
+      parts[a[0]] = b;
+    });
+    var ok = el('div', DPAD_BTN_CSS + 'border-radius:50%;font-size:16px;font-weight:bold;background:rgba(45,106,58,0.65);', 'OK');
+    var menu = el('div', DPAD_BTN_CSS + 'border-radius:50%;font-size:12px;font-weight:bold;background:rgba(42,63,106,0.7);', 'MENU');
+    dpadBind(ok, 'ok');
+    dpadBind(menu, 'escape');
+    pad.appendChild(ok);
+    pad.appendChild(menu);
+    parts.ok = ok;
+    parts.menu = menu;
+    box.appendChild(toggle);
+    box.appendChild(pad);
+    document.body.appendChild(box);
+    MP.dpadBox = box;
+    MP.dpadToggle = toggle;
+    MP.dpadPad = pad;
+    MP.dpadParts = parts;
+    var saved = false;
+    try { saved = window.localStorage.getItem(DPAD_KEY) === '1'; } catch (e) { /* ignora */ }
+    MP.dpadSet(saved, false);
+    MP._dpadTimer = setInterval(MP.dpadLayout, 400);
+  };
+
+  MP.dpadDestroy = function () {
+    if (MP._dpadTimer) { clearInterval(MP._dpadTimer); MP._dpadTimer = null; }
+    MP.dpadReleaseAll();
+    if (MP.dpadBox && MP.dpadBox.parentNode) MP.dpadBox.parentNode.removeChild(MP.dpadBox);
+    MP.dpadBox = MP.dpadToggle = MP.dpadPad = MP.dpadParts = null;
+    MP.dpadOn = false;
+  };
+
+  // posiciona sobre a tela do jogo: setas embaixo à esquerda, OK/MENU embaixo à direita
+  MP.dpadLayout = function () {
+    var c = window.Graphics && Graphics._canvas;
+    if (!c || !MP.dpadBox) return;
+    var r = c.getBoundingClientRect();
+    var right = Math.min(r.right, window.innerWidth);
+    var bottom = Math.min(r.bottom, window.innerHeight);
+    MP.dpadToggle.style.left = Math.round(right - 8 - 40) + 'px';
+    MP.dpadToggle.style.top = Math.round(r.top + 8) + 'px';
+    if (!MP.dpadOn) return;
+    var s = Math.max(44, Math.min(64, Math.round((bottom - r.top) * 0.16)));
+    var x0 = Math.round(r.left + 14), y0 = Math.round(bottom - 14 - 3 * s);
+    var P = MP.dpadParts;
+    function put(b, x, y, w, h) {
+      b.style.left = Math.round(x) + 'px'; b.style.top = Math.round(y) + 'px';
+      b.style.width = Math.round(w) + 'px'; b.style.height = Math.round(h) + 'px';
+    }
+    put(P.up, x0 + s, y0, s, s);
+    put(P.left, x0, y0 + s, s, s);
+    put(P.right, x0 + 2 * s, y0 + s, s, s);
+    put(P.down, x0 + s, y0 + 2 * s, s, s);
+    var b = Math.round(s * 1.15);
+    put(P.ok, right - 14 - b, bottom - 14 - b - Math.round(b * 0.55), b, b);
+    put(P.menu, right - 14 - 2 * b - 10, bottom - 14 - b, Math.round(b * 0.85), Math.round(b * 0.85));
   };
 
   //---------------------------------------------------------------------------
@@ -1484,6 +1621,13 @@
     MP.isAuth = false;   // o servidor responde se este jogo é o regente
   };
 
+  // controle na tela ligado: o toque no mapa (andar até o ponto / tocar em evento) fica desativado
+  var _Scene_Map_processMapTouch = Scene_Map.prototype.processMapTouch;
+  Scene_Map.prototype.processMapTouch = function () {
+    if (MP.dpadOn) return;
+    _Scene_Map_processMapTouch.call(this);
+  };
+
   var _Scene_Map_start = Scene_Map.prototype.start;
   Scene_Map.prototype.start = function () {
     _Scene_Map_start.call(this);
@@ -1688,10 +1832,17 @@
     'border-radius:8px;color:#fff;font-family:GameFont,sans-serif;z-index:100;' +
     'text-align:center;box-sizing:content-box;max-width:92vw;';
 
+  // O RPG Maker escuta todos os toques/cliques da tela e cancela o comportamento normal deles
+  // (foco do campo, teclado virtual, clique). Como as caixas do plugin são HTML por cima do jogo,
+  // cada elemento impede que esses eventos subam até o RPG Maker (sem cancelar o evento em si).
+  var SHIELD_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'mousemove'];
+  function stopEv(e) { e.stopPropagation(); }
+
   function el(tag, css, text) {
     var e = document.createElement(tag);
     if (css) e.style.cssText = css;
     if (text != null) e.textContent = text;
+    for (var i = 0; i < SHIELD_EVENTS.length; i++) e.addEventListener(SHIELD_EVENTS[i], stopEv);
     return e;
   }
 
@@ -1708,6 +1859,10 @@
 
   // impede o RPG Maker de "roubar" as teclas digitadas (Backspace, setas...)
   function protectKeys(input) {
+    // garante o foco (e o teclado virtual) ao tocar, mesmo que o navegador do aparelho não o dê sozinho
+    input.addEventListener('touchend', function () {
+      if (document.activeElement !== input) { try { input.focus(); } catch (e) { /* ignora */ } }
+    });
     ['keydown', 'keyup', 'keypress'].forEach(function (ev) {
       input.addEventListener(ev, function (e) {
         if (e.keyCode >= 112 && e.keyCode <= 123) return; // deixa F1-F12 passarem
