@@ -1,2 +1,749 @@
-# RPG-MAKER-MV-lONLINEl
-Este projeto permite que você consiga deixar o seu projeto do rpg maker mv online para assim conseguir jogar junto com seus amigos ou criar um MMORPG
+<!--
+INSTRUÇÕES PARA A IA (leia antes de qualquer coisa)
+Este README é a memória do projeto "RPG Maker MV Online" e cobre QUATRO arquivos:
+  1. MultiplayerBeta.js       -> plugin (cliente) para RPG Maker MV
+  2. server.js                -> servidor Node.js (Socket.IO + SQLite)
+  3. painel_servidor.py       -> painel em Python/Tkinter que liga/desliga o servidor
+  4. GERAR_EXE_PAINEL.bat     -> script que instala dependências e gera o PainelServidor.exe
+O usuário envia este arquivo junto com o(s) arquivo(s) que quer alterar.
+
+REGRAS:
+1. Trate o CÓDIGO enviado como a fonte da verdade; se o README divergir do código, avise o usuário e corrija o README.
+2. Sempre que alterar qualquer um dos 4 arquivos, entregue no FINAL da resposta um README ATUALIZADO e completo, com:
+   - nova versão do componente alterado (e no cabeçalho do próprio arquivo de código)
+   - nova entrada no topo do Changelog (o que mudou e por quê)
+   - ajustes nas seções afetadas (parâmetros, protocolo, regras, abas do painel, limites, solução de problemas)
+   - atualização do "Mapa do código" se funções foram criadas, renomeadas ou removidas
+3. Se mudar um evento do protocolo (nome ou dados), atualize o plugin E o servidor, e a tabela de protocolo.
+4. Não apague entradas antigas do Changelog.
+5. Mantenha este bloco de instruções intacto no topo.
+6. Itens marcados com [PREENCHER] dependem de informação que só o usuário tem. Pergunte antes de inventar.
+-->
+
+# RPG Maker MV Online
+
+![Plugin](https://img.shields.io/badge/Plugin-v0.9-00bfff?style=for-the-badge)
+![Servidor](https://img.shields.io/badge/Servidor-v1.0-4caf50?style=for-the-badge)
+![Painel](https://img.shields.io/badge/Painel-v1.1.0-ff9800?style=for-the-badge)
+![RPG Maker](https://img.shields.io/badge/RPG_Maker-MV-8bc34a?style=for-the-badge)
+![Node](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Platform](https://img.shields.io/badge/Painel-Windows-0078D6?style=for-the-badge&logo=windows)
+
+Transforme um jogo do **RPG Maker MV** em um jogo **online**: contas com login, até 3 personagens por conta, jogadores vendo uns aos outros no mapa, chat global, NPCs e monstros sincronizados, **batalha em grupo** e progresso salvo no servidor. O projeto inclui um **painel gráfico** para ligar e desligar o servidor, acompanhar quem está online e **publicar o jogo na internet com um link**, sem mexer no roteador.
+
+---
+
+## 📑 Sumário
+
+1. [Visão geral: como as 4 peças se conectam](#1--visão-geral-como-as-4-peças-se-conectam)
+2. [Estrutura de pastas recomendada](#2--estrutura-de-pastas-recomendada)
+3. [Requisitos](#3--requisitos)
+4. [Instalação passo a passo](#4--instalação-passo-a-passo)
+5. [Primeiro uso (resumo rápido)](#5--primeiro-uso-resumo-rápido)
+6. [O Painel do Servidor, aba por aba](#6--o-painel-do-servidor-aba-por-aba)
+7. [Jogando: 3 formas de acessar](#7--jogando-3-formas-de-acessar)
+8. [O Servidor (`server.js`)](#8--o-servidor-serverjs)
+9. [O Plugin (`MultiplayerBeta.js`)](#9--o-plugin-multiplayerbetajs)
+10. [Batalha em grupo](#10--batalha-em-grupo)
+11. [O gerador do painel (`GERAR_EXE_PAINEL.bat`)](#11--o-gerador-do-painel-gerar_exe_painelbat)
+12. [Segurança](#12--segurança)
+13. [Protocolo cliente ↔ servidor](#13--protocolo-cliente--servidor)
+14. [Mapa do código](#14--mapa-do-código)
+15. [Alterações no núcleo do RPG Maker](#15--alterações-no-núcleo-do-rpg-maker)
+16. [Limitações conhecidas](#16--limitações-conhecidas)
+17. [Solução de problemas](#17--solução-de-problemas)
+18. [Subindo para o GitHub (`.gitignore`)](#18--subindo-para-o-github-gitignore)
+19. [Changelog](#19--changelog)
+20. [Licença e autor](#20--licença-e-autor)
+
+---
+
+## 1. 🧩 Visão geral: como as 4 peças se conectam
+
+| Arquivo | Papel | Roda onde |
+|---------|-------|-----------|
+| `MultiplayerBeta.js` | **Plugin / cliente.** Fica dentro do jogo. Faz login, mostra outros jogadores, chat, batalha em grupo | No jogo (navegador ou Playtest) |
+| `server.js` | **Servidor.** Guarda contas, personagens e salvamentos (banco SQLite), repassa posições, chat, monstros e batalhas. Também entrega os arquivos do jogo para o navegador | Node.js, no seu PC/servidor |
+| `painel_servidor.py` | **Painel.** Janela para ligar/desligar o servidor, ver jogadores online, log, contas, personagens e publicar um link público | Python/Tkinter (ou `.exe`) no seu PC |
+| `GERAR_EXE_PAINEL.bat` | **Gerador.** Instala as dependências e cria o `PainelServidor.exe` | Windows |
+
+```
+                      ┌─────────────────────────────┐
+                      │   PAINEL  (PainelServidor)  │
+                      │  liga/desliga • log • contas│
+                      └──────────────┬──────────────┘
+                     inicia "node server.js"  │  lê o log (@@EVT) e o data.db (somente leitura)
+                                             ▼
+┌──────────────────┐   Socket.IO    ┌──────────────────────┐    ┌───────────────┐
+│ JOGO + PLUGIN    │◄──────────────►│   SERVIDOR           │───►│ data.db       │
+│ MultiplayerBeta  │  (login, chat, │   server.js (Node)   │    │ (SQLite)      │
+│ navegador/Playtest│  posições…)   └──────────┬───────────┘    └───────────────┘
+└──────────────────┘                           │ (opcional) entrega o jogo (GAME_DIR)
+        ▲                                      ▼
+        │            link público        ┌─────────────┐
+        └────────────────────────────────│ cloudflared │  (túnel gratuito da Cloudflare,
+          amigos abrem no navegador      └─────────────┘   iniciado pelo painel)
+```
+
+**Em uma frase:** o painel liga o servidor; o servidor guarda tudo e conecta os jogadores; o plugin é o que o jogador usa dentro do jogo; o gerador transforma o painel em um `.exe` fácil de abrir.
+
+**Como o painel conversa com o servidor:** o painel inicia o `server.js` como um processo filho e lê o que ele imprime. Linhas que começam com `@@EVT {json}` são mensagens para o painel (servidor pronto, lista de jogadores online, nova conta, novo personagem). Para desligar, o painel envia a palavra `stop` ao servidor, que salva a posição de todos antes de fechar.
+
+---
+
+## 2. 📁 Estrutura de pastas recomendada
+
+Mantenha a pasta do **servidor** *fora* da pasta do **jogo** (o painel e o servidor recusam servir uma pasta de jogo que contenha o servidor, para não expor o banco de dados).
+
+```
+MeuProjeto/
+├── Jogo/                      ← projeto do RPG Maker MV (tem index.html e a pasta js)
+│   └── js/plugins/
+│       └── MultiplayerBeta.js
+├── Servidor/
+│   ├── server.js
+│   ├── package.json           ← lista a dependência "socket.io"
+│   ├── node_modules/          ← criado pelo "npm install"
+│   └── data.db                ← criado automaticamente na primeira execução
+└── Painel/
+    ├── painel_servidor.py
+    ├── GERAR_EXE_PAINEL.bat
+    ├── icone.ico              ← obrigatório para gerar o .exe
+    ├── icone_64.png           ← obrigatório para gerar o .exe
+    └── dist/PainelServidor.exe  ← criado pelo gerador
+```
+
+O gerador e o painel procuram a pasta do servidor automaticamente em `Servidor`, `servidor` ou `server`, na pasta do painel e em até 4 pastas acima. Se estiver em outro lugar, informe o caminho (o gerador pergunta; o painel tem a aba **Configurações**).
+
+---
+
+## 3. ✅ Requisitos
+
+| Item | Versão | Para quê |
+|------|--------|----------|
+| **RPG Maker MV** | — | Criar e abrir o jogo |
+| **Node.js** | **22 ou mais novo** (LTS) | Rodar o servidor (usa o banco SQLite embutido `node:sqlite`) |
+| **Python** | 3.10+ com **tkinter** | Só para gerar o painel (marque "Add Python to PATH" e "tcl/tk and IDLE") |
+| **Windows** | 10/11 | Painel, gerador `.bat` e download do `cloudflared` |
+| Internet | — | `npm install`, `pip install` e publicação online |
+
+> O **servidor** (`server.js`) em si não depende do Windows; o **painel** e o **gerador** foram feitos para Windows.
+
+---
+
+## 4. 🔧 Instalação passo a passo
+
+### Passo 1 — Instalar o Node.js
+1. Baixe a versão **LTS** em [nodejs.org](https://nodejs.org).
+2. Instale e, no CMD, confira: `node --version` (deve mostrar `v22` ou maior).
+
+### Passo 2 — Instalar o Python (só para gerar o painel)
+1. Baixe em [python.org/downloads](https://www.python.org/downloads).
+2. Marque **"Add Python to PATH"** e mantenha **"tcl/tk and IDLE"**.
+3. Confira: `python --version`.
+
+### Passo 3 — Colocar o plugin no jogo
+1. Copie `MultiplayerBeta.js` para `Jogo/js/plugins/`.
+2. No RPG Maker MV: **Ferramentas → Gerenciador de Plugins**, adicione e **ative** `MultiplayerBeta`.
+3. Cadastre pelo menos um **ator** no Banco de Dados (cada ator vira uma classe jogável). Atores sem nome não aparecem.
+4. Ajuste os [parâmetros](#parâmetros-do-plugin) se precisar.
+
+### Passo 4 — Preparar o servidor
+1. Coloque `server.js` na pasta `Servidor`.
+2. Garanta que existe um `package.json` com a dependência `socket.io`. Se ainda não existir, abra o CMD na pasta `Servidor` e rode:
+   ```bash
+   npm init -y
+   npm install socket.io
+   ```
+   (o `GERAR_EXE_PAINEL.bat` roda `npm install` nessa pasta por você, mas precisa que o `package.json` exista)
+3. Teste: `node server.js` — deve aparecer `Servidor rodando na porta 3000`. Feche com `Ctrl + C`.
+
+### Passo 5 — Gerar o painel (`.exe`)
+1. Coloque na pasta `Painel`: `painel_servidor.py`, `GERAR_EXE_PAINEL.bat`, `icone.ico` e `icone_64.png`.
+2. Dê dois cliques em **`GERAR_EXE_PAINEL.bat`**. Ele executa 6 etapas (veja a [seção 11](#11--o-gerador-do-painel-gerar_exe_painelbat)).
+3. Ao terminar, abre a pasta `dist` com o **`PainelServidor.exe`**.
+
+> Alternativa sem gerar o `.exe`: rode direto `python painel_servidor.py` (precisa só do Python com tkinter).
+
+### Passo 6 — Primeira abertura do painel
+Abra o `PainelServidor.exe`. Ele procura o servidor sozinho. Se aparecer aviso em vermelho, veja a [Solução de problemas](#17--solução-de-problemas) ou a aba **Configurações**.
+
+---
+
+## 5. 🚀 Primeiro uso (resumo rápido)
+
+1. Abra o **PainelServidor.exe**.
+2. Aba **Configurações**: confira a **pasta do servidor** e (opcional, para jogar no navegador) escolha a **pasta do jogo**. Clique **SALVAR**.
+3. Clique **LIGAR SERVIDOR**. O selo muda para **● ONLINE**.
+4. Abra o jogo:
+   - **Playtest do RPG Maker:** inicie o jogo pelo editor (o plugin conecta em `http://localhost:3000`); ou
+   - **Navegador:** clique em **ABRIR NO NAVEGADOR** no painel (precisa da pasta do jogo configurada).
+5. Na tela de login do jogo: **Criar conta**, depois crie um **personagem** e entre.
+6. Para jogar com amigos pela internet: aba **Publicar Online → PUBLICAR ONLINE** e envie o link.
+
+---
+
+## 6. 🖥️ O Painel do Servidor, aba por aba
+
+### Cabeçalho (sempre visível)
+
+| Elemento | Função |
+|----------|--------|
+| **ABRIR NO NAVEGADOR** | Abre `http://localhost:<porta>/`. Só fica ativo com o servidor **ONLINE** e a **pasta do jogo** configurada |
+| **Selo de estado** | `● OFFLINE` (vermelho) · `● LIGANDO...` (amarelo) · `● ONLINE` (verde) · `● DESLIGANDO...` (amarelo) |
+| **LIGAR / DESLIGAR SERVIDOR** | Liga o servidor; com ele ligado vira "DESLIGAR". Em "LIGANDO" vira "CANCELAR". Se houver jogadores conectados, o painel pergunta antes de desligar |
+| **Linha de aviso** | Mostra problemas (pasta do servidor não encontrada, Node.js ausente) ou o link público quando publicado |
+
+### Cartões de resumo
+
+| Cartão | Mostra |
+|--------|--------|
+| **JOGADORES ONLINE** | Contas conectadas agora (inclui quem ainda escolhe personagem) |
+| **CONTAS CADASTRADAS** | Total de contas no banco |
+| **TEMPO LIGADO** | Tempo desde que o servidor ficou ONLINE (`hh:mm:ss`) |
+| **PORTA** | Porta configurada (padrão 3000) |
+
+### Aba **Jogadores Online**
+Tabela em tempo real:
+
+| Coluna | Significado |
+|--------|-------------|
+| **Personagem** | Nome do personagem; `(escolhendo personagem)` se ainda está na seleção |
+| **Conta** | Usuário da conta |
+| **Mapa** | Nome do mapa no editor (ou "Mapa N") |
+| **Situação** | `No jogo`, `Em batalha` ou `Selecionando personagem` |
+
+Verde = dentro do jogo; amarelo = ainda escolhendo personagem.
+
+### Aba **Log em Tempo Real**
+- Mostra tudo o que o servidor registra, com horário e cores: verde (login/entrada), azul (registro, chat, personagens), amarelo (logout/saídas/monstros), vermelho (erros).
+- **Rolagem automática:** acompanha as linhas novas.
+- **Limpar:** esvazia a tela (o arquivo `servidor.log` não é apagado).
+- A tela guarda as últimas 2000 linhas; **tudo é gravado em `servidor.log`** ao lado do painel.
+
+### Aba **Contas Cadastradas**
+- Campo **Buscar** filtra por usuário; botão **Atualizar** recarrega o banco.
+- Colunas: **ID**, **Usuário**, **Criada em**, **Situação** (`ONLINE` quando conectada).
+- O painel lê o banco em modo **somente leitura** e **nunca lê a senha**.
+- Se aparecer "Banco de dados ainda não criado", ligue o servidor uma vez.
+
+### Aba **Personagens**
+Colunas: **ID**, **Personagem**, **Conta**, **Classe (ator)** (número do ator no banco do RPG Maker, ex.: `#1`), **Nível**, **Último mapa**, **Atualizado**, **Situação**. No topo: total de personagens e quantos estão dentro do jogo agora. O painel **não lê o campo de salvamento**.
+
+### Aba **Publicar Online**
+Coloca o jogo na internet com um **link https gratuito** (túnel *Cloudflare quick tunnel*), sem abrir portas no roteador.
+
+1. Ligue o servidor.
+2. Configure a **pasta do jogo** (aba Configurações).
+3. Clique **PUBLICAR ONLINE**. Na primeira vez, o painel oferece baixar o `cloudflared.exe` (cerca de 40 MB) para a pasta do painel.
+4. Aguarde até ~30 segundos. O link aparece, **é copiado automaticamente** e pode ser copiado/aberto pelos botões **Copiar** e **Abrir**.
+5. Envie o link aos amigos: eles jogam pelo navegador (computador ou celular).
+
+Detalhes importantes:
+- **O link muda a cada publicação** e deixa de funcionar quando você para a publicação ou o servidor.
+- O seu computador precisa ficar **ligado e sem suspensão** enquanto o jogo estiver no ar.
+- **Publicar automaticamente quando o servidor ligar:** caixa de seleção para fazer isso sem cliques.
+- ⚠️ **Qualquer pessoa com o link pode criar uma conta.** Compartilhe só com quem você confia. *(Código de convite está previsto para uma próxima etapa.)*
+- Se o download falhar, baixe `cloudflared-windows-amd64.exe` em [github.com/cloudflare/cloudflared/releases](https://github.com/cloudflare/cloudflared/releases) e salve como `cloudflared.exe` ao lado do painel.
+- Se o link demorar mais de 45 segundos, o painel avisa e encerra a tentativa.
+
+### Aba **Configurações**
+
+| Campo | Função |
+|-------|--------|
+| **Porta do servidor** | De 1 a 65535 (padrão `3000`). Se mudar, veja [Porta diferente de 3000](#porta-diferente-de-3000) |
+| **Pasta do servidor** | Pasta que contém o `server.js` (botão **Procurar...**) |
+| **Pasta do jogo (navegador)** | *(Opcional)* pasta do projeto do RPG Maker ou do jogo exportado para Web, a que tem `index.html` e `js/rpg_core.js`. **Não pode conter a pasta do servidor** |
+| **Ligar o servidor automaticamente ao abrir o painel** | Liga sozinho ao abrir |
+| **SALVAR** | Valida e grava. Se o servidor estiver ligado, é preciso desligar e ligar para aplicar |
+
+Mais abaixo, a aba mostra a versão do **Node.js** detectada (✔/✘), o local do banco (`data.db`) e o aviso de segurança.
+
+### Fechar o painel
+Fechar a janela **desliga o servidor** (com confirmação) e o túnel. As posições dos jogadores são salvas antes.
+
+### Arquivos criados ao lado do painel
+
+| Arquivo | Conteúdo |
+|---------|----------|
+| `painel_config.json` | Suas configurações (porta, pastas, ligar/publicar automático) |
+| `servidor.log` | Histórico completo do log |
+| `painel_erro.log` | Erros do próprio painel |
+| `cloudflared.exe` | Programa do túnel (baixado na 1ª publicação) |
+
+---
+
+## 7. 🌐 Jogando: 3 formas de acessar
+
+| Forma | Como | Para quem |
+|-------|------|-----------|
+| **Playtest do RPG Maker** | Abra o jogo pelo editor com o servidor ligado. O plugin usa `ServerURL` (padrão `http://localhost:3000`) | Você, testando |
+| **Navegador local** | Painel → **ABRIR NO NAVEGADOR** (`http://localhost:<porta>/`). Exige a pasta do jogo configurada | Você, ou rede local |
+| **Link público** | Painel → **Publicar Online** | Amigos pela internet |
+
+Quando o jogo é aberto no navegador (qualquer endereço `http/https`) e `ServerURL` está em `auto`, o plugin se conecta **ao mesmo endereço de onde o jogo foi carregado** — por isso o link público funciona sem configuração extra.
+
+### Porta diferente de 3000
+Se mudar a porta no painel, no **Playtest** o plugin precisa saber: altere o parâmetro **URL do servidor** do plugin para `http://localhost:<nova porta>`. No navegador (`auto`) nada precisa mudar.
+
+---
+
+## 8. 🛠️ O Servidor (`server.js`)
+
+### O que ele faz
+- Guarda **contas**, **personagens** e **salvamentos** em um banco SQLite (`data.db`, criado ao lado do `server.js`).
+- Autentica jogadores, controla quem está em cada mapa e repassa posições, chat e estado de batalha.
+- Decide quem é o **"regente"** de cada mapa (o jogador que move os NPCs) e passa o comando adiante quando ele sai, entra em batalha ou minimiza a janela.
+- Controla o estado dos **monstros** (livre / lutando / derrotado) e o renascimento.
+- Intermedia a **batalha em grupo** (pedidos, comandos e quadros de vídeo).
+- Entrega os **arquivos do jogo** para o navegador (opcional), com cache e compressão gzip.
+- Desliga com segurança (salva a posição de todos e fecha o banco).
+
+### Variáveis de ambiente (o painel define por você)
+
+| Variável | Padrão | Função |
+|----------|--------|--------|
+| `PORT` | `3000` | Porta do servidor |
+| `GAME_DIR` | vazio | Pasta do jogo a ser entregue ao navegador |
+| `PAINEL` | — | `1` = o servidor desliga junto se o painel fechar bruscamente |
+| `COOP_ASK_MS` | `20000` | Tempo (ms) que o anfitrião tem para aceitar um pedido de ajuda |
+
+Rodando sem o painel: `node server.js` (no Windows: `set PORT=3000` e `set GAME_DIR=C:\caminho\do\jogo` antes, se quiser).
+
+### Regras de contas e personagens
+
+| Regra | Valor |
+|-------|-------|
+| Usuário | 3 a 16 caracteres: letras (sem acento), números ou `_`; único (sem diferenciar maiúsculas) |
+| Senha | 6 a 64 caracteres; guardada com *hash* `scrypt` + sal individual |
+| Nome do personagem | 3 a 16 caracteres: letras (inclui acentuadas), números, espaço, `_` ou `-`; único no servidor |
+| Nomes reservados | `admin`, `administrador`, `gm`, `system`, `sistema`, `servidor`, `server`, `moderador` |
+| Personagens por conta | 3 |
+| Classe (ator) | Número do ator entre 1 e 999 |
+| Sessão | Uma conta só pode estar online uma vez ("Esta conta já está online.") |
+| Tentativas de login/registro | Máximo de 8 por conexão ("Muitas tentativas. Reinicie o jogo.") |
+
+### Limites e temporizações
+
+| Item | Valor |
+|------|-------|
+| Chat | até 120 caracteres; máx. 5 mensagens em 10 s e mín. 700 ms entre mensagens; histórico das últimas 50 (envia as 20 últimas ao entrar) |
+| Salvamento (`char:save`) | mín. 1,5 s entre salvamentos; máx. 3.000.000 caracteres |
+| Posição do jogador | gravada ao trocar de mapa e a cada 15 s (se mudou) |
+| Luta travada | monstro é liberado após 10 min |
+| Renascimento | limitado entre 5 s e 3600 s (padrão 30 s vem do plugin) |
+| Ajudantes por batalha | até 3 |
+| Pedido de ajuda | 20 s para o anfitrião responder |
+| Quadros de vídeo | até 300 KB cada; no máximo ~22 por segundo por anfitrião |
+| NPCs por envio | até 300 |
+
+### Banco de dados (`data.db`)
+
+| Tabela | Campos principais |
+|--------|-------------------|
+| `accounts` | `id`, `username` (único), `salt`, `hash`, `created_at` |
+| `characters` | `id`, `account_id`, `name` (único), `actor_id`, `level`, `map_id`, `map_name`, `x`, `y`, `dir`, `save`, `created_at`, `updated_at` |
+
+**Backup:** com o servidor **desligado**, copie o arquivo `data.db`. Para zerar tudo (contas e personagens), desligue o servidor e apague o `data.db` (ele será recriado).
+
+### Entrega do jogo ao navegador
+Quando `GAME_DIR` está definido, o servidor entrega os arquivos com `Cache-Control: no-cache` + `ETag` (responde `304` se nada mudou), gzip para `.html/.js/.json/.css/.svg/.txt`, suporte a `Range` (áudio/vídeo) e **bloqueia** `.db`, `.log`, `.rpgproject` e qualquer caminho com pasta/arquivo começando por `.`. Se `GAME_DIR` contiver a pasta do servidor, o recurso é **desativado** por segurança.
+
+---
+
+## 9. 🎮 O Plugin (`MultiplayerBeta.js`)
+
+### Funcionalidades
+
+| Recurso | O que faz |
+|---------|-----------|
+| **Login e contas** | Tela de login substitui a tela de título. **Entrar** / **Criar conta** (criar já entra automaticamente) |
+| **Seleção de personagem** | 3 slots por conta; criar (nome + classe) e excluir |
+| **Classes = atores** | Cada ator do Banco de Dados vira uma classe na criação |
+| **Nome do personagem** | O nome exibido no jogo é o do **personagem**, não o da conta |
+| **Jogadores no mapa** | Vê os outros jogadores do mesmo mapa (sprite, direção, velocidade) com nome sobre a cabeça |
+| **Chat global** | `T` abre, `Enter` envia, `Esc` cancela |
+| **Salvamento no servidor** | Automático (comprimido com LZString quando disponível). "Salvar" do menu vira **"Trocar personagem"** |
+| **NPCs sincronizados** | Eventos com `<sync>` se movem igual para todos |
+| **Monstros** | Eventos com `<monster>`: um jogador por vez, renascem depois |
+| **Batalha em grupo** | Amigo entra na sua batalha e vê a luta animada |
+| **Ícone de batalha** | Quem luta mostra espadas para os outros |
+| **Reconexão** | Se a conexão cair, volta ao login com o aviso "Conexão com o servidor perdida." |
+
+### Parâmetros do plugin
+
+| Parâmetro | Padrão | Descrição |
+|-----------|:------:|-----------|
+| **URL do servidor** (`ServerURL`) | `auto` | `auto` usa o endereço de onde o jogo foi aberto (navegador/link). No Playtest/executável, use `http://localhost:3000` ou o link publicado |
+| **Mostrar meu próprio nome** (`ShowOwnName`) | `true` | Exibe o nome do seu personagem sobre a própria cabeça |
+| **Batalha em grupo** (`CoopBattle`) | `true` | Permite entrar na batalha de um amigo |
+| **Quadros por segundo do vídeo** (`CoopFps`) | `10` | 2 a 20. Mais = mais fluido e mais internet |
+| **Tamanho do vídeo (%)** (`CoopScale`) | `75` | 25 a 100. Menos = mais leve |
+| **Qualidade do vídeo (%)** (`CoopQuality`) | `60` | 20 a 95 (JPEG). Menos = mais leve |
+
+Constantes internas: `MAX_SLOTS = 3` e `AUTOSAVE_MS = 30000`.
+
+### Notetags (campo **Nota** do evento)
+
+| Tag | Efeito |
+|-----|--------|
+| `<sync>` | NPC sincronizado: movimento igual para todos os jogadores do mapa |
+| `<monster>` | Monstro: sincroniza o movimento **e** controla quem luta e o renascimento |
+| `<respawn:60>` | (opcional, com `<monster>`) segundos para renascer. **Padrão: 30** |
+
+**Como funciona a sincronização de NPCs:** em cada mapa, um jogador é o **regente**; o jogo dele move os eventos `<sync>` normalmente e o servidor repassa as posições (no máximo ~11 vezes por segundo, só o que mudou). Os demais apenas copiam os passos. Se o regente entrar em batalha, minimizar a janela, sair ou trocar de mapa, o comando passa a outro jogador. Quem chega num mapa vazio vira o regente.
+
+### Como montar um monstro
+1. Crie um evento que inicia uma batalha com **Processamento de Batalha**.
+2. Coloque `<monster>` (e, se quiser, `<respawn:60>`) na **Nota** do evento.
+3. Ponha **Apagar Evento** **dentro** do ramo **"Se vencer"** da batalha.
+4. Ao vencer, o monstro some para todos e renasce no tempo definido.
+
+Estados (controlados pelo servidor): livre (`idle`), alguém lutando (`fight`), derrotado (`dead`). Em luta ou derrotado, fica parado em todas as telas. Ao renascer, volta ao ponto inicial com os **interruptores locais A–D zerados** (esses interruptores são controlados pelo servidor nos monstros).
+
+### Como jogar
+
+**Fluxo:** Login → Seleção de personagem (3 slots) → Jogo.
+
+1. **Login:** usuário (até 16) e senha → **Entrar**, ou **Criar conta**.
+2. **Seleção:** em slot vazio, **Criar personagem**: nome (3 a 16), classe com ◀ ▶, **Criar**.
+3. **Jogo:** a conta serve só para entrar; o nome mostrado é o do personagem.
+4. **Chat:** `T` escreve, `Enter` envia, `Esc` cancela (120 caracteres). Fechado, mostra só as mensagens dos últimos 12 s; aberto, todas (últimas 50).
+5. **Trocar de personagem:** menu → **"Trocar personagem"** (salva antes de sair).
+
+### Salvamento
+- Automático **a cada 30 s** e ~2 s depois de entrar em um mapa.
+- Só em momento calmo: sem batalha, sem evento rodando, sem mensagem na tela, e não como ajudante.
+- **Nunca grava personagem com o grupo todo morto.**
+- Ao trocar de personagem o salvamento é forçado. O evento "Abrir tela de salvar" não faz nada online.
+
+---
+
+## 10. ⚔️ Batalha em grupo
+
+- **Anfitrião:** quem luta com o monstro (a batalha roda no jogo dele).
+- **Ajudante:** quem entra depois (até 3 ajudantes).
+
+**Fluxo**
+1. Você encosta num monstro que um amigo já está enfrentando → o jogo oferece **"pedir para ajudar"**.
+2. O anfitrião recebe o pedido (20 s para responder) e aceita ou recusa.
+3. Aceitando, seu personagem entra no grupo dele.
+4. Você **vê a batalha animada**: o anfitrião transmite quadros JPEG (sem o som dos efeitos; toca a música de batalha).
+5. Os comandos (**Atacar, Habilidades, Defender**) aparecem só na sua vez; o turno espera os ajudantes escolherem.
+
+**Regras**
+- O ajudante recebe **EXP** no fim. **Ouro e itens** ficam com quem iniciou a luta.
+- **Itens não podem ser usados por ajudantes.**
+- Como ajudante, o personagem fica parado no mapa e o menu fica desativado.
+- Erros na batalha em grupo nunca derrubam uma batalha normal.
+- Em rede lenta, quadros são descartados em vez de acumular atraso.
+
+**Desempenho:** reduza `CoopFps`, `CoopScale` e `CoopQuality` para economizar internet.
+
+---
+
+## 11. 🧱 O gerador do painel (`GERAR_EXE_PAINEL.bat`)
+
+Dê dois cliques e ele cuida de tudo em **6 etapas**:
+
+| Etapa | O que faz | Se falhar |
+|-------|-----------|-----------|
+| 1/6 | Procura o Python (`python` ou `py -3`) e confere o **tkinter** | Instale o Python marcando "Add Python to PATH" e "tcl/tk and IDLE" |
+| 2/6 | Instala o **PyInstaller** (`pip install --upgrade pyinstaller`) | Verifique a internet |
+| 3/6 | Confere o **Node.js** e exige versão **22+** | Instale a versão LTS em nodejs.org |
+| 4/6 | Localiza a pasta do servidor (`..\Servidor` ou `Servidor`) ou pede o caminho | Informe a pasta onde está o `server.js` |
+| 5/6 | Roda `npm install` na pasta do servidor | Verifique a internet e se existe `package.json` |
+| 6/6 | Gera `dist\PainelServidor.exe` com o PyInstaller (`--onefile --noconsole`, com `icone.ico` e `icone_64.png` embutidos) | Veja a mensagem de erro rolando a tela para cima |
+
+**Arquivos necessários na pasta do painel:** `painel_servidor.py`, `icone.ico` e `icone_64.png`.
+
+**Dicas**
+- O `.exe` procura a pasta do servidor sozinho. Se você o mover para longe, escolha a pasta em **Configurações**.
+- Se o ícone do `.exe` parecer o antigo, é o cache do Windows: copie o `.exe` para outro lugar ou reinicie o Explorador.
+- Os arquivos de configuração e log ficam **ao lado do `.exe`**.
+
+---
+
+## 12. 🔒 Segurança
+
+- Senhas guardadas só como *hash* `scrypt` com sal; o painel **nunca lê** senhas nem salvamentos.
+- O painel lê o banco em **modo somente leitura**.
+- O servidor **não entrega** `.db`, `.log`, `.rpgproject` nem caminhos ocultos (`.git`, `.env`), e recusa servir uma pasta de jogo que contenha o servidor.
+- Limite de tentativas de login/registro e limite de velocidade no chat.
+- ⚠️ **O link público é aberto a quem o receber**, e qualquer pessoa com ele pode criar conta. Compartilhe só com quem confia.
+- ⚠️ O túnel expõe o **seu computador** como servidor enquanto estiver no ar; mantenha o Windows atualizado.
+- O servidor aceita conexões de qualquer origem (CORS `*`), necessário para o jogo funcionar em vários endereços.
+
+---
+
+## 13. 🔌 Protocolo cliente ↔ servidor
+
+Referência para quem modifica o plugin ou o servidor. Eventos com *callback* respondem `{ ok, error, ... }`.
+
+### Cliente → Servidor
+
+| Evento | Dados | Resposta | Quando |
+|--------|-------|:--------:|--------|
+| `register` / `login` | `{ username, password }` | `{ ok, username?, error? }` | Tela de login (timeout 8 s) |
+| `logout` | — | — | Sair da conta |
+| `chars:list` | `{}` | `{ ok, max, chars: [{ id, name, actorId, level, mapName }] }` | Lista os personagens |
+| `chars:create` | `{ name, actorId }` | `{ ok, error? }` | Cria personagem |
+| `chars:delete` | `{ id }` | `{ ok, error? }` | Exclui personagem |
+| `enter` | `{ charId }` | `{ ok, history, char: { id, name, actorId, level, mapId, x, y, dir, save } }` | Entra no mundo |
+| `chars:leave` | — | — | Volta à seleção |
+| `char:save` | `{ save, level, mapName }` | — | Salvamento (`save` com prefixo `Z:` = LZString base64) |
+| `state` | `{ mapId, mapName, x, y, d, cn, ci, ms }` | — | Posição/aparência (só quando muda) |
+| `chat` | `{ text }` | — | Mensagem de chat |
+| `battle` | `{ on }` | — | Entrou/saiu de batalha |
+| `npc:state` | `{ list: [{ i, x, y, d, s }] }` | — | O regente envia o que mudou |
+| `npc:need` | — | — | Pede a posição atual dos NPCs |
+| `npc:yield` | — | — | O regente passa o comando |
+| `monster:claim` | `{ eventId }` | `{ ok, error?, help?, host? }` (5 s) | Reserva o monstro |
+| `monster:end` | `{ eventId, result, respawn }` | — | Fim da luta (0 venceu, 1 fugiu, 2 perdeu) |
+| `coop:request` | `{ eventId, snapshot }` | `{ ok, error? }` (8 s) | Pede para ajudar |
+| `coop:answer` | `{ reqId, accept }` | — | Anfitrião responde |
+| `coop:host` | `{ kind, data, to? }` | — | Anfitrião → ajudantes |
+| `coop:guest` | `{ kind: 'cmd', data: { t, id, target } }` | — | Comando do ajudante |
+| `coop:frame` | `ArrayBuffer` (JPEG) | — | Quadro de vídeo (volátil) |
+| `coop:leave` | — | — | Ajudante sai |
+
+### Servidor → Cliente
+
+| Evento | Dados | Efeito |
+|--------|-------|--------|
+| `players` | `{ mapId, list, auth, npcs, monsters }` | Ao entrar no mapa: jogadores, se é o regente, NPCs e monstros |
+| `playerState` | `{ id, name, mapId, x, y, d, cn, ci, ms, b }` | Atualiza jogador remoto |
+| `playerLeft` | `id` | Remove jogador remoto |
+| `playerBattle` | `{ id, on }` | Ícone de batalha |
+| `npcState` | `{ mapId, list, teleport? }` | Posições dos NPCs |
+| `authority` | `{ mapId, auth }` | Virou (ou deixou de ser) o regente |
+| `monsterState` | `{ mapId, list: [{ i, st, who, ms }] }` | Estado dos monstros (`idle`/`fight`/`dead`) |
+| `chat` | `{ from, text, t }` | Mensagem de jogador |
+| `chatSys` | `{ text }` | Aviso do sistema (ex.: limite de velocidade) |
+| `coop:ask` / `coop:askClosed` | `{ reqId, from }` / `{ reqId }` | Pedido de ajuda ao anfitrião |
+| `coop:accepted` / `coop:denied` | `{ host }` / `{ error }` | Resposta ao ajudante |
+| `coop:frame` | `ArrayBuffer` | Quadro de vídeo |
+| `coop:msg` | `{ kind, from?, data }` | Mensagens da batalha em grupo (`join`, `left`, `end`, estado, turno, log…) |
+
+### Servidor → Painel (saída padrão)
+Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register` (`username`), `character` (`name`, `account`). Entrada padrão: `stop` desliga o servidor.
+
+---
+
+## 14. 🗺️ Mapa do código
+
+### `MultiplayerBeta.js`
+
+| Bloco | Funções / classes principais |
+|-------|------------------------------|
+| Conexão | `resolveServerUrl`, `MP.connect`, `MP.init`, `MP.logout`, `MP.leaveWorld` |
+| Salvamento | `MP.canSave`, `MP.saveNow`, `MP.enterWorld` |
+| Chat | `MP.chatCreate`, `chatDestroy`, `chatLayout`, `chatRefresh`, `chatAdd`, `chatOpenInput`, `chatClose` |
+| NPCs | `MP.becomeAuth`, `applyNpcs`, `sendNpcs`, `Game_Event.mpIsSync`, `mpFollowing`, `mpStep` |
+| Monstros | `Game_Event.mpIsMonster`, `mpRespawnSecs`, `mpFrozen`, `mpRevive`, `mpSetMState`, `MP.applyMonsters`, `MP.claimMonster`, hooks em `command301` e `BattleManager.endBattle` |
+| Batalha em grupo (anfitrião) | `MP.coopHostSend`, `coopSnapshot`, `coopSendState`, `coopCaptureFrame`, `coopAdd`, `coopRemove`, `coopBuildCommands`, `coopAskCommands`, `coopCommand`, `coopHostEnd`, `coopHostPrompt` |
+| Batalha em grupo (ajudante) | `MP.coopRequest`, `coopStart`, `coopClose`, `coopLeave`, `coopBuildOverlay`, `coopFrame`, `coopRender`, `coopShowTurn`, `coopPick`, `coopChooseTarget`, `coopSendCommand`, `coopFinish`, `coopGuestMsg`, `coopTick` |
+| Jogadores remotos | `MP.applyState`, `MP.sendState`, `Game_RemotePlayer`, `Spriteset_Map.updateRemoteSprites` |
+| Nome e ícone | `Sprite_Character.updateMPName`, `updateMPIcon`, `battleIconBitmap` |
+| Cenas | `Scene_Login`, `Scene_CharSelect` (lista, criação, exclusão) |
+| Menu | `Window_MenuCommand.addSaveCommand`, `Scene_Menu.commandMPChars` |
+
+### `server.js`
+
+| Bloco | Funções / elementos principais |
+|-------|-------------------------------|
+| Entrega do jogo | `serveGame` (cache, gzip, `Range`, bloqueios), `GAME_DIR`, `MIME`, `BLOCKED_EXT` |
+| Comunicação com o painel | `evt`, `snapshot` |
+| Banco | `accounts`, `characters`, consultas `q` e `qc`, `hashPassword`, `persistPos` |
+| Estado em memória | `players`, `onlineAccounts`, `mapAuth`, `mapNpcs`, `monsters`, `coop`, `coopAsks`, `chatHistory` |
+| NPCs / regente | `handOverAuthority`, `clearMapIfEmpty`, eventos `npc:*`, `authority` |
+| Monstros | `monsterList`, `setMonster`, `broadcastMonsters`, `freeMonstersOf`, eventos `monster:*` |
+| Batalha em grupo | `setBattle`, `coopOf`, `coopGuestLeft`, `coopHostGone`, eventos `coop:*` |
+| Contas e personagens | eventos `register`, `login`, `logout`, `chars:*`, `enter`, `char:save` |
+| Mundo | eventos `state`, `chat`, `battle`, `disconnect`, `leaveWorld` |
+| Ciclo de vida | `httpServer.listen`, `shutdown`, leitura de `stop` pela entrada padrão |
+
+### `painel_servidor.py`
+
+| Bloco | Funções / classes principais |
+|-------|------------------------------|
+| Configuração | `load_config`, `save_config`, `DEFAULT_CONFIG`, `find_server_dir`, `valid_game`, `has_server`, `node_version` |
+| Banco (somente leitura) | `read_accounts`, `read_characters` |
+| Servidor | `ServerManager` (`start`, `stop`, `stop_sync`, `kill`) |
+| Publicação | `TunnelManager`, `download_cloudflared`, `find_cloudflared`, `start_publish`, `stop_publish` |
+| Interface | `App`: `build_ui`, `build_publish`, `build_settings`, `render_players`, `render_accounts`, `render_characters`, `update_ui` |
+| Eventos | `poll`, `on_line`, `on_event`, `on_exit`, `on_tunnel_item` |
+
+---
+
+## 15. 🔧 Alterações no núcleo do RPG Maker
+
+Útil para checar **conflitos com outros plugins**.
+
+- `SceneManager.goto`: `Scene_Title` vira `Scene_Login`.
+- `Window_MenuCommand.addSaveCommand`: vira "Trocar personagem".
+- `Game_Interpreter.command352` (abrir tela de salvar): não faz nada.
+- `Game_Interpreter.command301` (processamento de batalha): reserva o monstro no servidor antes.
+- `BattleManager.endBattle`, `startTurn`, `startInput`, `endAction`: avisam o servidor e coordenam ajudantes.
+- `Game_Party.allMembers`, `Game_Actor.isAutoBattle`, `Game_Action.setSubject/subject`: incluem ajudantes.
+- `Window_BattleLog.addText`: repassa o relato aos ajudantes.
+- `Graphics.render`: captura quadros quando há ajudantes.
+- `Game_Player.canMove`, `Scene_Map.isMenuEnabled`: bloqueados enquanto é ajudante.
+- `Game_Map.setup`, `Scene_Map.start/update`, `Scene_Battle.create/terminate`, `Spriteset_Map`, `Sprite_Character`, `Game_Event.update`: sincronização, salvamento e sprites remotos.
+
+---
+
+## 16. ⚠️ Limitações conhecidas
+
+- Plugin em **beta (0.9)**; para **RPG Maker MV** (não testado em MZ).
+- Painel e gerador são para **Windows**.
+- O link público **muda** a cada publicação e exige o PC ligado.
+- Sem código de convite: quem tem o link pode criar conta.
+- Jogadores remotos **atravessam** objetos e eventos.
+- O ajudante **não ouve os efeitos sonoros** da batalha (só a música), **não usa itens** e não recebe ouro/itens.
+- Um jogador por vez luta com cada monstro.
+- Interruptores locais A–D dos monstros são controlados pelo servidor.
+- A batalha em grupo consome internet (vídeo).
+- Todo o estado de monstros, NPCs e batalhas fica **em memória**: ao reiniciar o servidor, é zerado (contas, personagens e salvamentos continuam no banco).
+
+---
+
+## 17. 🛠️ Solução de problemas
+
+### Painel e servidor
+
+**"Pasta do servidor não encontrada"**
+Aba **Configurações** → **Procurar...** e escolha a pasta com `server.js`, depois **SALVAR**.
+
+**"Node.js não encontrado" / "seu Node.js é muito antigo"**
+Instale a versão **LTS (22 ou mais nova)** em nodejs.org e reabra o painel.
+
+**O servidor para logo ao ligar ("O servidor parou (código N)")**
+Leia as mensagens em vermelho no **Log**. Causas comuns: `socket.io` não instalado (rode `npm install` na pasta do servidor), Node antigo, ou porta ocupada.
+
+**"A porta 3000 já está em uso"**
+Outro servidor está aberto. Feche-o ou troque a porta em **Configurações**.
+
+**O botão LIGAR SERVIDOR está cinza**
+Falta a pasta do servidor ou o Node.js (veja a linha vermelha no topo).
+
+**ABRIR NO NAVEGADOR está cinza**
+O servidor precisa estar ONLINE **e** a **pasta do jogo** configurada.
+
+**"Pasta do jogo inválida"**
+Escolha a pasta com `index.html` e `js/rpg_core.js` (projeto do RPG Maker ou jogo exportado para Web) e que **não contenha** a pasta do servidor.
+
+**Mudei as configurações e nada mudou**
+Desligue e ligue o servidor para aplicar.
+
+### Publicação online
+
+**"Ligue o servidor primeiro" / "Escolha a Pasta do jogo"**
+A publicação exige servidor ONLINE e pasta do jogo configurada.
+
+**O link demora ou não aparece**
+Verifique a internet e tente de novo (o painel desiste após 45 s).
+
+**Falha ao baixar o `cloudflared`**
+Baixe manualmente em github.com/cloudflare/cloudflared/releases e salve como `cloudflared.exe` ao lado do painel.
+
+**O link parou de funcionar**
+O túnel caiu, a publicação foi parada ou o servidor foi desligado. Publique de novo (o link novo será diferente).
+
+### Gerador (`.bat`)
+
+**"ERRO: faltam os arquivos icone.ico e icone_64.png"**
+Coloque os dois na mesma pasta do `painel_servidor.py`.
+
+**"ERRO ao instalar os componentes do servidor"**
+Confira a internet e se a pasta do servidor tem `package.json` (`npm init -y` e `npm install socket.io`).
+
+**"tkinter não encontrado"**
+Reinstale o Python deixando marcada a opção **"tcl/tk and IDLE"**.
+
+### No jogo
+
+**"Sem conexão com o servidor" / tela de login sem resposta**
+Confirme que o servidor está ONLINE e a **URL do servidor** do plugin está certa. No console do jogo (F8 no Playtest ou F12 no navegador) procure mensagens `[MP]`. *"Não consegui carregar o cliente do servidor"* indica que o endereço não responde.
+
+**"O servidor não respondeu. Tente de novo."**
+O servidor demorou mais de 8 s. Verifique a rede e o log do painel.
+
+**"Usuário: 3 a 16 letras, números ou _ (sem espaços)."** / **"A senha precisa ter de 6 a 64 caracteres."**
+Regras de criação de conta (seção 8).
+
+**"Esta conta já está online."**
+A conta já tem uma sessão aberta (ou a anterior ainda não foi encerrada pelo servidor).
+
+**"Nenhuma classe disponível. Cadastre atores no Banco de Dados do RPG Maker."**
+Cadastre ao menos um ator **com nome**.
+
+**"Esse nome de personagem já existe." / "Esse nome é reservado."**
+Escolha outro nome.
+
+**O personagem não salva**
+Só salva em momento calmo (sem batalha/evento/mensagem) e nunca com o grupo todo morto.
+
+**Monstro "ocupado" / não consigo lutar**
+Outro jogador está lutando; escolha **pedir para ajudar** ou espere renascer.
+
+**Monstro não some depois de vencer**
+Coloque **Apagar Evento** dentro do ramo **"Se vencer"**.
+
+**A batalha em grupo está travando**
+Reduza `CoopFps`, `CoopScale` e `CoopQuality`, ou desligue `CoopBattle`.
+
+---
+
+## 18. 📤 Subindo para o GitHub (`.gitignore`)
+
+**Não suba** contas, salvamentos, logs, configurações pessoais nem dependências. Crie um arquivo `.gitignore` na raiz do repositório com:
+
+```gitignore
+# Banco de dados com contas e personagens
+data.db
+data.db-*
+*.db
+
+# Dependências e arquivos gerados
+node_modules/
+build/
+dist/
+__pycache__/
+*.spec
+
+# Configurações pessoais e logs do painel
+painel_config.json
+painel_erro.log
+servidor.log
+cloudflared.exe
+```
+
+> Atenção: se o jogo (pasta `Jogo`) estiver no mesmo repositório, não inclua arquivos pessoais do projeto do RPG Maker que você não queira publicar. Os arquivos `icone.ico` e `icone_64.png` **devem** ser incluídos, pois o gerador depende deles.
+
+---
+
+## 19. 📋 Changelog
+
+### Painel do Servidor — V1.1.0
+Abas Jogadores Online, Log em Tempo Real, Contas Cadastradas, Personagens, Publicar Online e Configurações. Publicação com túnel Cloudflare (download automático do `cloudflared`, publicar automaticamente), pasta do jogo para navegador, ligar automaticamente ao abrir.
+
+### Gerador do Painel — V1.0.0 *(texto do cabeçalho do `.bat`)*
+Instalação de PyInstaller e dependências do servidor, verificação de Python/tkinter e Node.js 22+, geração do `PainelServidor.exe`.
+
+### Servidor — v1.0
+Contas com `scrypt`, 3 personagens por conta, salvamento no banco, regente de NPCs, monstros com renascimento, batalha em grupo com vídeo, publicação do jogo no navegador com cache e compressão, desligamento seguro.
+
+### Plugin — v0.9
+Login, seleção de personagem, jogadores no mapa, chat, salvamento no servidor, NPCs e monstros sincronizados, batalha em grupo com parâmetros de qualidade.
+
+> [PREENCHER — histórico de versões anteriores, se houver]
+
+---
+
+## 20. 📄 Licença e autor
+
+[PREENCHER — escolha uma licença (ex.: MIT) e adicione o arquivo `LICENSE`]
+
+**Autor:** [PREENCHER — o cabeçalho do plugin ainda mostra `@author Você`; troque pelo seu nome]
