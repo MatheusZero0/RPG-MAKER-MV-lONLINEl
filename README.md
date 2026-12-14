@@ -33,7 +33,7 @@ REGRAS:
 
 <div align="center">
 
-![Plugin](https://img.shields.io/badge/Plugin-v1.2-00bfff?style=for-the-badge)
+![Plugin](https://img.shields.io/badge/Plugin-v1.3-00bfff?style=for-the-badge)
 ![Servidor](https://img.shields.io/badge/Servidor-v1.1-4caf50?style=for-the-badge)
 ![Painel](https://img.shields.io/badge/Painel-v1.2.0-ff9800?style=for-the-badge)
 ![RPG Maker](https://img.shields.io/badge/RPG_Maker-MV-8bc34a?style=for-the-badge)
@@ -346,7 +346,7 @@ Fluxo completo:
 4. Na tela de login deve aparecer **"Conectado!"**. Crie a conta e jogue.
 5. O PC precisa estar **ligado, com o servidor ONLINE e o Tailscale/Funnel ativo** enquanto alguém joga.
 
-**Trocar o endereço sem refazer o pacote:** em jogos de pacote (onde o endereço do servidor é diferente do endereço de onde o jogo foi aberto), a tela de login mostra **"Servidor: ... (alterar)"**. Tocando ali, o jogador cola um novo endereço, que fica guardado **naquele aparelho** (`localStorage`, chave `mp_server_url`) e vale mais que qualquer outra configuração. **Voltar ao padrão** apaga o endereço guardado.
+**Trocar o endereço sem refazer o pacote:** em jogos de pacote (onde o endereço do servidor é diferente do endereço de onde o jogo foi aberto), a tela de login mostra **"Servidor: ... (alterar)"**. Tocando ali (ou escolhendo com o controle e apertando **OK**), o jogador informa um novo endereço, que fica guardado **naquele aparelho** (`localStorage`, chave `mp_server_url`) e vale mais que qualquer outra configuração. **Voltar ao padrão** apaga o endereço guardado.
 
 **Aviso de versão desatualizada:** o servidor calcula uma "versão do jogo" (impressão digital dos arquivos de `data/` e `js/`). O pacote guarda a versão de quando foi gerado. Ao entrar, se as versões forem diferentes, a **seleção de personagem** mostra um aviso amarelo (e uma mensagem no chat ao entrar) pedindo um pacote novo. Detalhes na [seção 8](#versão-do-jogo-pacotes-de-celular). No navegador/Playtest o aviso nunca aparece (não há versão gravada).
 
@@ -436,18 +436,19 @@ Quando `GAME_DIR` está definido, o servidor entrega os arquivos com `Cache-Cont
 | **Classes = atores** | Cada ator do Banco de Dados vira uma classe na criação |
 | **Nome do personagem** | O nome exibido no jogo é o do **personagem**, não o da conta |
 | **Jogadores no mapa** | Vê os outros jogadores do mesmo mapa (sprite, direção, velocidade) com nome sobre a cabeça |
-| **Chat global** | `T` abre, `Enter` envia, `Esc` cancela. **Também há o botão 💬 fixo na tela e o botão "Enviar"** (funcionam com o teclado virtual do celular) |
+| **Chat global** | `T` abre, `Enter` envia, `Esc` cancela. Também há o botão **💬** fixo na tela, o botão **Enviar** e o comando **Chat** no menu do jogo |
 | **Salvamento no servidor** | Automático (comprimido com LZString quando disponível). "Salvar" do menu vira **"Trocar personagem"** |
 | **NPCs sincronizados** | Eventos com `<sync>` se movem igual para todos |
 | **Monstros** | Eventos com `<monster>`: um jogador por vez, renascem depois |
 | **Batalha em grupo** | Amigo entra na sua batalha e vê a luta animada |
 | **Ícone de batalha** | Quem luta mostra espadas para os outros |
 | **Reconexão** | Se a conexão cair, volta ao login com o aviso "Conexão com o servidor perdida." |
-| **Toque no celular** | As telas de login, personagem e as caixas do plugin respondem ao toque (tocar num campo sobe o teclado virtual; cartões e botões respondem) |
-| **Ponte de toque (MaldiVes)** | Se o aplicativo entrega o toque só ao RPG Maker (sem eventos de toque no HTML), o plugin repassa esse toque ao campo/botão/cartão que está sob o dedo |
-| **Teclado/controle na seleção de personagem** | ◀ ▶ escolhem o slot, **OK** entra (ou cria), **Cancelar** volta na criação; na criação, ↑ ↓ trocam a classe dentro do campo do nome |
+| **Toque próprio** *(v1.3)* | O plugin detecta o toque por `touch`, `pointer`, mouse e `TouchInput`, sem depender do `click` do navegador, e aciona o elemento uma única vez |
+| **Teclado do jogo** *(v1.3)* | Teclado desenhado pelo plugin (botão **⌨** ou controle), para quando o teclado do aparelho não abre |
+| **Controle nas telas de conta** *(v1.3)* | Login, endereço do servidor e criação de personagem podem ser usados só com setas e **OK** |
+| **Teclado/controle na seleção de personagem** | ◀ ▶ escolhem o slot e **OK** entra (ou cria) |
 | **Controle na tela (D-pad)** | Botão 🎮 liga/desliga setas, **OK** e **MENU** na tela. Ligado, tocar no mapa **não** move o personagem |
-| **Trocar o servidor no aparelho** | Em jogos de pacote, a tela de login mostra "Servidor: ... (alterar)" para colar um novo endereço |
+| **Trocar o servidor no aparelho** | Em jogos de pacote, a tela de login mostra "Servidor: ... (alterar)" para informar um novo endereço |
 | **Aviso de versão desatualizada** | Aviso amarelo na seleção de personagem (e no chat) se o pacote for mais antigo que o jogo do servidor |
 
 ### Parâmetros do plugin
@@ -456,14 +457,15 @@ Quando `GAME_DIR` está definido, o servidor entrega os arquivos com `Cache-Cont
 |-----------|:------:|-----------|
 | **URL do servidor** (`ServerURL`) | `auto` | `auto` usa o endereço de onde o jogo foi aberto (navegador/link). No Playtest/executável, use `http://localhost:3000` ou o link publicado. Nos pacotes de celular, o painel escreve aqui o endereço fixo |
 | **Versão do pacote (automático)** (`BuildStamp`) | vazio | Preenchido **sozinho pelo painel** ao gerar o pacote do celular. **Não mexa.** Vazio = nunca mostra o aviso de desatualizado |
-| **Modo diagnóstico (só para testes)** (`Diagnostics`) | `false` | Mostra no topo da tela contadores do que o jogo recebe: toques reais no HTML (`HTML toque`), toques sintéticos, toques no jogo (`jogo toque`), teclas e acionamentos da ponte (`ponte`). Use só para investigar problemas no celular e **desligue** depois |
+| **Modo diagnóstico (só para testes)** (`Diagnostics`) | `false` | Mostra no topo da tela os contadores `touch`, `pointer`, `mouse`, `jogo`, `teclas` e `acertos` (toques que caíram em um elemento do plugin). **Desligue** depois do teste |
+| **Teclado do jogo** (`OnScreenKeyboard`) | `auto` | `auto`: abre pelo botão **⌨** ou pelo controle. `always`: abre ao tocar no campo, no lugar do teclado do aparelho. `never`: desligado |
 | **Mostrar meu próprio nome** (`ShowOwnName`) | `true` | Exibe o nome do seu personagem sobre a própria cabeça |
 | **Batalha em grupo** (`CoopBattle`) | `true` | Permite entrar na batalha de um amigo |
 | **Quadros por segundo do vídeo** (`CoopFps`) | `10` | 2 a 20. Mais = mais fluido e mais internet |
 | **Tamanho do vídeo (%)** (`CoopScale`) | `75` | 25 a 100. Menos = mais leve |
 | **Qualidade do vídeo (%)** (`CoopQuality`) | `60` | 20 a 95 (JPEG). Menos = mais leve |
 
-Constantes internas: `MAX_SLOTS = 3`, `AUTOSAVE_MS = 30000`, `PROTOCOL = 1` e `DPAD_KEY = 'mp_dpad'` (versão da "conversa" com o servidor; enviada no login).
+Constantes internas: `MAX_SLOTS = 3`, `AUTOSAVE_MS = 30000`, `PROTOCOL = 1` (versão da "conversa" com o servidor, enviada no login) e `DPAD_KEY = 'mp_dpad'` (onde fica guardada a escolha do D-pad).
 
 ### Qual endereço de servidor o plugin usa (da maior para a menor prioridade)
 1. Endereço digitado pelo jogador em **"(alterar)"** na tela de login (guardado no aparelho, `localStorage`: `mp_server_url`).
@@ -496,9 +498,15 @@ Estados (controlados pelo servidor): livre (`idle`), alguém lutando (`fight`), 
 1. **Login:** usuário (até 16) e senha → **Entrar**, ou **Criar conta**.
 2. **Seleção:** em slot vazio, **Criar personagem**: nome (3 a 16), classe com ◀ ▶, **Criar**.
 3. **Jogo:** a conta serve só para entrar; o nome mostrado é o do personagem.
-4. **Chat:** `T` ou o botão **💬** abre; `Enter` ou **Enviar** envia; `Esc` ou tocar fora cancela (120 caracteres). Fechado, mostra só as mensagens dos últimos 12 s; aberto, todas (últimas 50). O chat fica no canto superior esquerdo da tela do jogo.
+4. **Chat:** `T`, o botão **💬** ou **Menu → Chat** abre; `Enter` ou **Enviar** envia; `Esc` ou tocar fora cancela (120 caracteres). Fechado, mostra só as mensagens dos últimos 12 s; aberto, todas (últimas 50). O chat fica no canto superior esquerdo da tela do jogo.
 5. **Trocar de personagem:** menu → **"Trocar personagem"** (salva antes de sair).
-6. **Celular — controle na tela:** o botão **🎮** (canto superior direito do jogo) liga/desliga o D-pad. Ligado: setas embaixo à esquerda, **OK** (confirmar/falar com NPC) e **MENU** (abrir menu/voltar) embaixo à direita; **tocar no mapa deixa de mover o personagem ou ativar eventos**. Desligado: volta ao toque normal do RPG Maker (tocar no chão anda até lá). A escolha fica guardada no aparelho (`localStorage`, chave `mp_dpad`). Os botões funcionam também em menus e batalhas e aceitam vários dedos ao mesmo tempo.
+6. **Celular — controle na tela:** o botão **🎮** (canto superior direito do jogo) liga/desliga o D-pad. Ligado: setas embaixo à esquerda, **OK** (confirmar/falar com NPC) e **MENU** (abrir menu/voltar) embaixo à direita; **tocar no mapa deixa de mover o personagem ou ativar eventos**. Desligado: volta ao toque normal do RPG Maker. A escolha fica guardada no aparelho (`localStorage`, chave `mp_dpad`). Os botões funcionam também em menus e batalhas e aceitam vários dedos ao mesmo tempo.
+
+**Só com o controle (ex.: D-pad do MaldiVes):**
+- Nas telas de login e criação, as setas escolhem o campo ou botão (contorno amarelo) e **OK** aciona.
+- **OK** em um campo abre o teclado do jogo. **Cancelar** apaga; com o campo vazio, fecha o teclado.
+- Na lista de personagens, ◀ ▶ escolhem o slot e **OK** entra ou cria.
+- No mapa, abra o menu e escolha **Chat**: o chat abre com o teclado do jogo.
 
 ### Salvamento
 - Automático **a cada 30 s** e ~2 s depois de entrar em um mapa.
@@ -633,14 +641,15 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 
 | Bloco | Funções / classes principais |
 |-------|------------------------------|
-| Conexão | `resolveServerUrl` (agora com prioridade para o endereço guardado no aparelho), `MP.connect`, `MP.init`, `MP.logout`, `MP.leaveWorld` |
+| Conexão | `resolveServerUrl` (prioridade para o endereço guardado no aparelho), `MP.connect`, `MP.init`, `MP.logout`, `MP.leaveWorld` |
 | Versão | constantes `PROTOCOL` e `BUILD`, `MP.outdated` (definido no login em `Scene_Login.submit`; usado em `Scene_CharSelect.buildBox` e `enter`) |
 | Salvamento | `MP.canSave`, `MP.saveNow`, `MP.enterWorld` |
-| Ponte de toque | `MP.touchBridge`, `bridgePoint`, `bridgeTarget`, `bridgeFire`, hook em `SceneManager.updateScene`, `MP.diagUpdate` (modo diagnóstico) |
-| Seleção por teclado/controle | `Scene_CharSelect.update`, `updateKeys`, `_moveClass`, `_doCreate`, `_cancelCreate` |
-| Toque (celular) | `el` (cada elemento HTML bloqueia a subida dos eventos de toque/mouse até o RPG Maker: `SHIELD_EVENTS`, `stopEv`), `protectKeys` (agora também foca o campo ao tocar), botão Enviar do chat (`touchend`) |
-| Controle na tela (D-pad) | `MP.dpadCreate`, `dpadDestroy`, `dpadLayout`, `dpadSet`, `dpadPress`, `dpadReleaseAll`, `dpadBind`, hook `Scene_Map.processMapTouch` |
-| Chat | `MP.chatCreate` (agora com botão 💬 e botão Enviar; cria o D-pad junto), `chatDestroy` (destrói o D-pad junto), `chatLayout`, `chatRefresh`, `chatAdd`, `chatOpenInput`, `chatClose` |
+| Toque próprio | `uiAt`, `near`, `pressStart`, `pressEnd`, `activate`, `canvasToClient`, `listen`, ouvintes em `window`, hooks em `TouchInput._onTrigger/_onRelease/_onCancel`, `MP.diagUpdate` |
+| Teclado do jogo | `KB_PAGES`, `MP.kbOpen`, `kbClose`, `kbRender`, `kbType`, `kbDone`, `kbKeys`, `kbMark`, `kbButton` |
+| Navegação por controle | `MP.navBox`, hook em `SceneManager.updateScene`, `Scene_CharSelect.update`, `updateKeys` |
+| Elementos HTML | `el` (bloqueia a subida dos eventos até o RPG Maker: `SHIELD_EVENTS`, `stopEv`), `btn`, `protectKeys` |
+| Controle na tela (D-pad) | `MP.dpadCreate`, `dpadDestroy`, `dpadLayout`, `dpadSet`, `dpadPress`, `dpadReleaseAll`, `dpadBind` (usa o toque próprio, `_mpHold`), hook `Scene_Map.processMapTouch` |
+| Chat | `MP.chatCreate` (cria o D-pad junto), `chatDestroy`, `chatLayout`, `chatRefresh`, `chatAdd`, `chatOpenInput`, `chatClose`, `Scene_Menu.commandMPChat` |
 | NPCs | `MP.becomeAuth`, `applyNpcs`, `sendNpcs`, `Game_Event.mpIsSync`, `mpFollowing`, `mpStep` |
 | Monstros | `Game_Event.mpIsMonster`, `mpRespawnSecs`, `mpFrozen`, `mpRevive`, `mpSetMState`, `MP.applyMonsters`, `MP.claimMonster`, hooks em `command301` e `BattleManager.endBattle` |
 | Batalha em grupo (anfitrião) | `MP.coopHostSend`, `coopSnapshot`, `coopSendState`, `coopCaptureFrame`, `coopAdd`, `coopRemove`, `coopBuildCommands`, `coopAskCommands`, `coopCommand`, `coopHostEnd`, `coopHostPrompt` |
@@ -648,7 +657,9 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 | Jogadores remotos | `MP.applyState`, `MP.sendState`, `Game_RemotePlayer`, `Spriteset_Map.updateRemoteSprites` |
 | Nome e ícone | `Sprite_Character.updateMPName`, `updateMPIcon`, `battleIconBitmap` |
 | Cenas | `Scene_Login` (inclui `askServerUrl`), `Scene_CharSelect` (lista, criação, exclusão, aviso de versão) |
-| Menu | `Window_MenuCommand.addSaveCommand`, `Scene_Menu.commandMPChars` |
+| Menu | `Window_MenuCommand.addSaveCommand`, `addOriginalCommands`, `Scene_Menu.commandMPChars`, `commandMPChat` |
+
+*Removidos na v1.3:* `MP.touchBridge`, `bridgePoint`, `bridgeTarget`, `bridgeFire`.
 
 ### `server.js`
 
@@ -687,6 +698,7 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 
 - `SceneManager.goto`: `Scene_Title` vira `Scene_Login`.
 - `Window_MenuCommand.addSaveCommand`: vira "Trocar personagem".
+- `Window_MenuCommand.addOriginalCommands` *(v1.3)*: adiciona o comando **Chat**.
 - `Game_Interpreter.command352` (abrir tela de salvar): não faz nada.
 - `Game_Interpreter.command301` (processamento de batalha): reserva o monstro no servidor antes.
 - `BattleManager.endBattle`, `startTurn`, `startInput`, `endAction`: avisam o servidor e coordenam ajudantes.
@@ -695,8 +707,10 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 - `Graphics.render`: captura quadros quando há ajudantes.
 - `Game_Player.canMove`, `Scene_Map.isMenuEnabled`: bloqueados enquanto é ajudante.
 - `Game_Map.setup`, `Scene_Map.start/update`, `Scene_Battle.create/terminate`, `Spriteset_Map`, `Sprite_Character`, `Game_Event.update`: sincronização, salvamento e sprites remotos.
-- O chat (campo de texto, botão 💬 e botão Enviar) é feito com elementos HTML sobre a tela do jogo e usa `Input.clear()` ao abrir.
-- `SceneManager.updateScene` *(v1.2)*: a cada quadro, a ponte de toque verifica se o toque do RPG Maker caiu sobre um elemento HTML do plugin; se sim, aciona esse elemento e limpa o `TouchInput` para o jogo não reagir ao mesmo toque.
+- O chat (campo de texto e botões 💬, Enviar e ⌨) é feito com elementos HTML sobre a tela do jogo e usa `Input.clear()` ao abrir.
+- `SceneManager.updateScene` *(v1.3)*: controla o teclado do jogo (e limpa o `Input` enquanto ele está aberto).
+- `TouchInput._onTrigger/_onRelease/_onCancel` *(v1.3)*: um toque sobre um elemento do plugin não chega ao jogo.
+- Ouvintes de `touch`, `pointer`, `mouse`, `click` e `keydown` em `window`, na fase de captura *(v1.3)*.
 - `Scene_Map.processMapTouch` *(v1.1)*: não faz nada enquanto o controle na tela (D-pad) está ligado.
 - O D-pad escreve direto em `Input._currentState` (`up`, `down`, `left`, `right`, `ok`, `escape`), como se fossem teclas; é um detalhe interno do `rpg_core.js` do MV.
 
@@ -704,14 +718,17 @@ Linhas `@@EVT {json}`: `ready` (`port`, `web`), `online` (`players`), `register`
 
 ## 16. ⚠️ Limitações conhecidas
 
-- Plugin **v1.0**, ainda sem testes em todos os aparelhos; para **RPG Maker MV** (não testado em MZ).
+- Plugin **v1.3**, ainda sem testes em todos os aparelhos; para **RPG Maker MV** (não testado em MZ).
+- **A v1.3 ainda precisa ser confirmada em aparelho real** (Chrome, Edge e MaldiVes).
 - Painel e gerador são para **Windows**.
 - O link público (Cloudflare) **muda** a cada publicação e exige o PC ligado.
 - O **Tailscale Funnel** é um recurso em **beta**, com limite de banda não divulgado pelo Tailscale; a batalha em grupo (vídeo) pode ser afetada. O PC precisa ficar ligado, com servidor e Funnel ativos.
 - O botão **Parar** do Tailscale só fica ativo na sessão do painel que ativou o Funnel. Se o painel fechar de forma abrupta, o Funnel pode continuar ligado (use `tailscale funnel reset` no CMD).
-- O jogo do celular foi pensado para **Android + MaldiVes**; o funcionamento de login, teclado e toque dentro do MaldiVes **ainda precisa ser confirmado em aparelho real**. O celular precisa de internet (o cliente de rede é baixado do servidor a cada abertura).
-- A **ponte de toque** só enxerga **um dedo** (o `TouchInput` do RPG Maker é de um toque só): com ela, as setas do D-pad não podem ser seguradas em dupla. Se o aplicativo (MaldiVes) não entregar o toque nem ao HTML nem ao `TouchInput`, só resta o teclado/controle (setas + OK) na seleção de personagem. Excluir personagem só por toque/clique.
-- O **controle na tela** é fixo (tamanho automático, posições padrão, sem arrastar) e usa só os botões setas, OK e MENU. Ele não aparece nas telas de login/seleção (são caixas de toque normal).
+- O jogo do celular foi pensado para **Android + MaldiVes**. O celular precisa de internet (o cliente de rede é baixado do servidor a cada abertura).
+- Se o aplicativo não entregar o toque ao jogo por nenhum caminho, os botões 💬 e 🎮 não respondem: use o controle do aplicativo e **Menu → Chat**.
+- Se o aplicativo entregar o toque só ao `TouchInput` do RPG Maker, há apenas **um dedo** por vez.
+- Com o controle, a **exclusão de personagem** continua só por toque/clique.
+- O **controle na tela** é fixo (tamanho automático, posições padrão, sem arrastar) e usa só os botões setas, OK e MENU. Ele não aparece nas telas de login/seleção.
 - O aviso de **versão desatualizada** só considera `data/` e `js/` (imagens e áudios não contam) e depende do cache de 20 s do servidor.
 - Sem código de convite: quem tem o link ou o endereço fixo pode criar conta.
 - Jogadores remotos **atravessam** objetos e eventos.
@@ -797,20 +814,17 @@ O servidor guarda a versão por 20 s. Espere ~30 s após salvar no editor e gere
 **O celular mostra o aviso amarelo de versão nova**
 O jogo mudou (`data/` ou `js/`) depois do pacote. Gere e envie um pacote novo. Se o aviso aparece "sem motivo", confira se a pasta do jogo configurada no painel é a mesma do projeto usado no servidor.
 
-**No celular, tocar em usuário/senha não abre o teclado ou não consigo escolher o personagem**
-Corrigido no plugin v1.1 (as caixas agora impedem que o RPG Maker cancele o toque). Atualize o `MultiplayerBeta.js` no projeto, espere ~30 s, **gere um pacote novo** e reinstale no celular. No navegador do celular basta recarregar a página (se ficar igual, limpe os dados do site).
-
-**No MaldiVes (Android) a tela de login/personagem não responde ao toque**
-O MaldiVes não entrega o toque ao HTML como o Chrome/Edge. A v1.2 repassa o toque do RPG Maker ao elemento sob o dedo (ponte de toque) e permite escolher o personagem com os controles do aplicativo (◀ ▶ e OK). Se ainda não responder, ligue **Modo diagnóstico** no plugin, gere um pacote novo e veja os contadores no topo da tela: se `HTML toque` e `jogo toque` ficam em 0 ao tocar, o aplicativo não está entregando o toque ao jogo.
+**No MaldiVes (Android) o teclado não abre, ou o 💬 e o 🎮 não respondem ao toque**
+Atualize o plugin para a v1.3, gere um **pacote novo** e apague o antigo do celular. Se o teclado do aparelho não abrir, toque em **⌨** (ou mude **Teclado do jogo** para `always`). Sem toque, use as setas e **OK**. Se ainda falhar, ligue o **Modo diagnóstico**, toque 3 vezes no 💬 e anote os contadores: `touch`, `pointer`, `mouse` e `jogo` parados em 0 indicam que o aplicativo não está entregando o toque ao jogo.
 
 **O personagem não anda no celular quando toco no mapa**
 O controle na tela (🎮) está ligado: use as setas. Para voltar a andar por toque, toque no 🎮 para desligar.
 
 **O botão Enviar do chat não envia no celular**
-Corrigido na v1.1 (o envio acontece ao soltar o dedo). Atualize o plugin e o pacote.
+Atualize o plugin e o pacote.
 
 **O endereço fixo mudou / não funciona mais**
-Na tela de login do celular, toque em **(alterar)** ao lado de "Servidor" e cole o endereço novo.
+Na tela de login do celular, toque em **(alterar)** ao lado de "Servidor" e informe o endereço novo.
 
 ### Gerador (`.bat`)
 
@@ -892,6 +906,16 @@ pacotes/
 ---
 
 ## 19. 📋 Changelog
+
+### Plugin — v1.3
+- **Toque refeito:** a v1.2 dependia do `click` do navegador, e a ponte de toque se desligava sempre que o HTML recebia um evento, mesmo sem gerar clique (causa provável da falha no MaldiVes, ainda não confirmada). Agora o plugin detecta o toque por `touch`, `pointer`, mouse e `TouchInput` e aciona o elemento uma única vez.
+- **Teclado do jogo:** botão **⌨** e novo parâmetro `OnScreenKeyboard`.
+- **Uso só com o controle:** login, endereço do servidor e criação de personagem navegáveis com setas e **OK**.
+- **Chat no menu do jogo**, para abrir o chat sem toque.
+- **Modo diagnóstico:** novos contadores (`touch`, `pointer`, `mouse`, `jogo`, `teclas`, `acertos`).
+- Autor no cabeçalho do plugin corrigido para Matheus Henrique.
+- Verificação: sintaxe e simulação dos caminhos de toque em Node. **Falta testar no Android (Chrome, Edge e MaldiVes).**
+- Servidor e painel: sem mudanças (v1.1 e V1.2.0).
 
 ### Plugin — v1.2
 - **Ponte de toque (para o MaldiVes):** no teste em Android, Chrome e Edge passaram a funcionar com a v1.1, mas o MaldiVes continuou sem responder ao toque nas caixas do plugin. Como esse aplicativo parece entregar o toque só ao RPG Maker, o plugin agora lê o `TouchInput` a cada quadro, descobre qual elemento HTML está sob o dedo e aciona esse elemento (foco do campo, botões, cartões e D-pad), limpando o toque para o jogo não reagir a ele.
