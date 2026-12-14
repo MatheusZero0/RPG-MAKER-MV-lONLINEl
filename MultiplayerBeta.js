@@ -1,9 +1,9 @@
 //=============================================================================
-// MultiplayerBeta.js  (v1.1)
+// MultiplayerBeta.js  (v1.3)
 //=============================================================================
 /*:
- * @plugindesc v1.1 Multiplayer online - Login, personagens, NPCs, chat, monstros, batalha em grupo, jogo pela internet e pelo celular (toque + controle na tela)
- * @author Você
+ * @plugindesc v1.3 Multiplayer online - Login, personagens, NPCs, chat, monstros, batalha em grupo, jogo pela internet e pelo celular (toque + controle na tela)
+ * @author Matheus Henrique (Looming Light Games)
  *
  * @param ServerURL
  * @text URL do servidor
@@ -14,6 +14,24 @@
  * @text Versão do pacote (automático)
  * @desc Preenchido sozinho pelo painel ao gerar o pacote do celular. Não mexa.
  * @default
+ *
+ * @param Diagnostics
+ * @text Modo diagnóstico (só para testes)
+ * @type boolean
+ * @desc Mostra no topo da tela contadores dos toques e teclas que o jogo recebe. Use só para investigar problemas no celular.
+ * @default false
+ *
+ * @param OnScreenKeyboard
+ * @text Teclado do jogo
+ * @type select
+ * @option Automático (botão ⌨ ou controle)
+ * @value auto
+ * @option Sempre (no lugar do teclado do aparelho)
+ * @value always
+ * @option Nunca
+ * @value never
+ * @desc Teclado desenhado pelo plugin, para aplicativos em que o teclado do aparelho não abre.
+ * @default auto
  *
  * @param ShowOwnName
  * @text Mostrar meu próprio nome
@@ -107,11 +125,13 @@
   var SERVER_URL = resolveServerUrl();
   var SHOW_OWN = String(params['ShowOwnName']) !== 'false';
   var PROTOCOL = 1;                                   // "idioma" entre o jogo e o servidor
+  var DIAG = String(params['Diagnostics']) === 'true';
   var BUILD = String(params['BuildStamp'] || '').trim();   // versão do jogo quando o pacote foi criado
   var COOP = String(params['CoopBattle']) !== 'false';
   var COOP_FPS = Math.max(2, Math.min(20, Number(params['CoopFps']) || 10));
   var COOP_SCALE = Math.max(25, Math.min(100, Number(params['CoopScale']) || 75)) / 100;
   var COOP_QUALITY = Math.max(20, Math.min(95, Number(params['CoopQuality']) || 60)) / 100;
+  var OSK = String(params['OnScreenKeyboard'] || 'auto');   // teclado do jogo: auto | always | never
   var MAX_SLOTS = 3;
   var AUTOSAVE_MS = 30000;
 
@@ -359,16 +379,14 @@
     // tocar fora fecha; o atraso deixa o toque no botão "Enviar" chegar antes
     input.addEventListener('blur', function () {
       setTimeout(function () {
-        if (MP.chatOpen && MP.chatInput && document.activeElement !== MP.chatInput) MP.chatClose(false);
+        if (MP.chatOpen && MP.chatInput && !MP.kb && document.activeElement !== MP.chatInput) MP.chatClose(false);
       }, 250);
     });
     var send = el('button',
       'display:none;margin-left:4px;padding:6px 10px;font-size:14px;border-radius:4px;cursor:pointer;' +
       'border:1px solid #c9a24b;background:#2d6a3a;color:#fff;', 'Enviar');
-    // não deixa o teclado fechar antes do toque. No celular o envio é feito ao soltar o dedo (touchend):
-    // cancelar o "touchstart" faria o navegador descartar o clique e o botão não funcionaria
+    // não deixa o teclado fechar antes do toque em "Enviar"
     send.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    send.addEventListener('touchend', function (e) { e.preventDefault(); MP.chatClose(true); });
     send.addEventListener('click', function () { MP.chatClose(true); });
     // botão fixo na tela: abre/fecha o chat (no celular não há tecla T)
     var toggle = el('button',
@@ -381,6 +399,10 @@
     var row = el('div', 'display:flex;margin-top:4px;');
     row.appendChild(input);
     row.appendChild(send);
+    var kbChat = kbButton(input);
+    kbChat.style.display = 'none';
+    row.appendChild(kbChat);
+    MP.chatKb = kbChat;
     box.appendChild(toggle);
     box.appendChild(log);
     box.appendChild(row);
@@ -396,6 +418,7 @@
   };
 
   MP.chatDestroy = function () {
+    MP.kbClose();
     MP.dpadDestroy();
     if (MP._chatTimer) { clearInterval(MP._chatTimer); MP._chatTimer = null; }
     if (MP.chatBox && MP.chatBox.parentNode) MP.chatBox.parentNode.removeChild(MP.chatBox);
@@ -448,6 +471,7 @@
     Input.clear();                       // solta as setas, para o personagem não ficar andando
     MP.chatInput.style.display = 'block';
     if (MP.chatSend) MP.chatSend.style.display = 'block';
+    if (MP.chatKb && OSK !== 'never') MP.chatKb.style.display = 'block';
     MP.chatBox.style.pointerEvents = 'auto';
     MP.chatLog.style.background = 'rgba(0,0,0,0.5)';
     MP.chatInput.value = '';
@@ -461,12 +485,304 @@
     var text = MP.chatInput.value;
     MP.chatInput.style.display = 'none';
     if (MP.chatSend) MP.chatSend.style.display = 'none';
+    if (MP.chatKb) MP.chatKb.style.display = 'none';
+    if (MP.kb && MP.kb.input === MP.chatInput) MP.kbClose();
     MP.chatInput.blur();
     MP.chatBox.style.pointerEvents = 'none';
     MP.chatLog.style.background = '';
     Input.clear();
     if (send && text.trim() && MP.socket) MP.socket.emit('chat', { text: text });
     MP.chatRefresh();
+  };
+
+  //---------------------------------------------------------------------------
+  // Toque próprio do plugin (v1.3)
+  // Não depende do "click" do navegador: aplicativos como o MaldiVes podem cancelá-lo ou entregar o
+  // toque só ao RPG Maker. O toque é ouvido por todos os caminhos (touch, pointer, mouse e TouchInput)
+  // e o primeiro que chegar aciona o elemento que está embaixo do dedo.
+  //---------------------------------------------------------------------------
+  var presses = {};         // toques em andamento
+  var lastEnd = null;       // último toque terminado (para não repetir o mesmo toque vindo de outro caminho)
+  var activated = null;     // último elemento acionado (para engolir o "click" nativo repetido)
+  MP._diag = { touch: 0, pointer: 0, mouse: 0, game: 0, key: 0, hits: 0, last: '' };
+
+  function uiAt(x, y) {
+    var list = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [document.elementFromPoint(x, y)];
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i];
+      while (t && !t._mpUi) t = t.parentElement;
+      if (!t) continue;
+      // só o elemento de cima vale: sobe nele até achar algo acionável
+      while (t && t._mpUi && !(t._mpHold || t._mpTap || t.tagName === 'BUTTON' || t.tagName === 'INPUT')) t = t.parentElement;
+      return (t && t._mpUi) ? t : null;
+    }
+    return null;
+  }
+
+  function near(a, x, y) { return Math.abs(a.x - x) < 30 && Math.abs(a.y - y) < 30; }
+
+  function pressStart(src, id, x, y) {
+    var t = uiAt(x, y);
+    if (!t) return null;
+    var now = Date.now(), k;
+    for (k in presses) if (presses[k].src !== src && near(presses[k], x, y)) return t;
+    if (lastEnd && lastEnd.src !== src && now - lastEnd.at < 600 && near(lastEnd, x, y)) return t;
+    presses[src + id] = { src: src, el: t, x: x, y: y, at: now };
+    MP._diag.hits++;
+    MP._diag.last = src + '>' + t.tagName;
+    if (t._mpHold) t._mpHold(true);
+    return t;
+  }
+
+  function pressEnd(src, id, x, y, cancelled) {
+    var p = presses[src + id];
+    if (!p) return null;
+    delete presses[src + id];
+    lastEnd = { src: src, x: p.x, y: p.y, at: Date.now() };
+    if (p.el._mpHold) { p.el._mpHold(false); return p.el; }
+    if (!cancelled && near(p, x, y)) activate(p.el);
+    return p.el;
+  }
+
+  function activate(t) {
+    if (!document.body.contains(t)) return;
+    activated = { el: t, at: Date.now() };
+    if (t.tagName === 'INPUT') {
+      if (OSK === 'always') { MP.kbOpen(t); return; }
+      if (document.activeElement === t) t.blur();   // força o teclado do aparelho a subir de novo
+      try { t.focus(); } catch (e) { /* ignora */ }
+    } else {
+      t.click();
+    }
+  }
+
+  function canvasToClient(x, y) {
+    var r = Graphics._canvas.getBoundingClientRect();
+    return { x: r.left + x * r.width / Graphics.width, y: r.top + y * r.height / Graphics.height };
+  }
+
+  function listen(type, fn) {
+    try { window.addEventListener(type, fn, { capture: true, passive: false }); }
+    catch (e) { window.addEventListener(type, fn, true); }
+  }
+
+  function eachTouch(e, fn) {
+    for (var i = 0; i < e.changedTouches.length; i++) fn(e.changedTouches[i]);
+  }
+
+  listen('touchstart', function (e) {
+    MP._diag.touch++;
+    eachTouch(e, function (c) { pressStart('touch', c.identifier, c.clientX, c.clientY); });
+  });
+  function touchStop(cancelled) {
+    return function (e) {
+      eachTouch(e, function (c) {
+        var t = pressEnd('touch', c.identifier, c.clientX, c.clientY, cancelled);
+        if (t && t.tagName !== 'INPUT' && e.cancelable) e.preventDefault();
+      });
+    };
+  }
+  listen('touchend', touchStop(false));
+  listen('touchcancel', touchStop(true));
+  listen('pointerdown', function (e) { MP._diag.pointer++; pressStart('pointer', e.pointerId, e.clientX, e.clientY); });
+  listen('pointerup', function (e) { pressEnd('pointer', e.pointerId, e.clientX, e.clientY); });
+  listen('pointercancel', function (e) { pressEnd('pointer', e.pointerId, e.clientX, e.clientY, true); });
+  listen('mousedown', function (e) { MP._diag.mouse++; if (!e.button) pressStart('mouse', 0, e.clientX, e.clientY); });
+  listen('mouseup', function (e) { pressEnd('mouse', 0, e.clientX, e.clientY); });
+  listen('click', function (e) {
+    // o navegador também gerou o clique do toque que já tratamos: ignora o repetido
+    if (e.isTrusted && activated && Date.now() - activated.at < 700 && e.target && e.target._mpUi) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  });
+  listen('keydown', function () { MP._diag.key++; });
+
+  // caminho do RPG Maker: se o toque caiu num elemento do plugin, o jogo não reage a ele
+  var _TouchInput_onTrigger = TouchInput._onTrigger;
+  TouchInput._onTrigger = function (x, y) {
+    MP._diag.game++;
+    if (Graphics._canvas) {
+      var p = canvasToClient(x, y);
+      if (pressStart('game', 0, p.x, p.y)) return;
+    }
+    _TouchInput_onTrigger.call(this, x, y);
+  };
+  var _TouchInput_onRelease = TouchInput._onRelease;
+  TouchInput._onRelease = function (x, y) {
+    if (presses.game0) { var p = canvasToClient(x, y); pressEnd('game', 0, p.x, p.y); }
+    _TouchInput_onRelease.call(this, x, y);
+  };
+  var _TouchInput_onCancel = TouchInput._onCancel;
+  TouchInput._onCancel = function (x, y) {
+    if (presses.game0) pressEnd('game', 0, 0, 0, true);
+    _TouchInput_onCancel.call(this, x, y);
+  };
+
+  //---------------------------------------------------------------------------
+  // Teclado do jogo: funciona por toque e pelo controle (setas, OK, cancelar = apagar)
+  //---------------------------------------------------------------------------
+  var KB_PAGES = [
+    ['1234567890', 'qwertyuiop', 'asdfghjklç', 'zxcvbnm_-.'],
+    ['!@#$%&*()?', '+=/\\:;,\'"<', 'áàâãéêíóôõ', 'úü[]{}>|~^']
+  ];
+  MP.kb = null;
+
+  MP.kbOpen = function (input) {
+    if (OSK === 'never') { input.focus(); return; }
+    MP.kbClose();
+    input.blur();
+    var box = el('div', 'position:fixed;left:50%;bottom:2px;transform:translateX(-50%);z-index:200;width:96vw;' +
+      'max-width:520px;box-sizing:border-box;padding:4px;background:rgba(10,20,40,0.96);border:2px solid #c9a24b;' +
+      'border-radius:8px;color:#fff;font-family:GameFont,sans-serif;');
+    MP.kb = { box: box, input: input, page: 0, shift: false, row: 1, col: 0 };
+    document.body.appendChild(box);
+    MP.kbRender();
+    Input.clear();
+  };
+
+  MP.kbClose = function () {
+    if (!MP.kb) return;
+    var box = MP.kb.box;
+    MP.kb = null;
+    if (box.parentNode) box.parentNode.removeChild(box);
+    Input.clear();
+  };
+
+  MP.kbType = function (ch) {
+    var i = MP.kb.input;
+    if (ch === null) i.value = i.value.slice(0, -1);
+    else if (i.value.length < (i.maxLength > 0 ? i.maxLength : 200)) i.value += ch;
+    MP.kbRender();
+  };
+
+  MP.kbDone = function () {
+    var input = MP.kb.input;
+    MP.kbClose();
+    if (input === MP.chatInput) MP.chatClose(true);
+  };
+
+  MP.kbRender = function () {
+    var k = MP.kb;
+    k.box.innerHTML = '';
+    var shown = k.input.type === 'password' ? k.input.value.replace(/./g, '•') : k.input.value;
+    k.box.appendChild(el('div', 'padding:3px 8px;margin-bottom:3px;background:#fff;color:#000;border-radius:4px;' +
+      'font-size:15px;white-space:pre;overflow:hidden;', shown + '|'));
+    k.rows = [];
+    function addRow(defs) {
+      var row = el('div', 'display:flex;gap:3px;margin-top:3px;'), keys = [];
+      defs.forEach(function (d) {
+        var b = el('button', 'flex:' + (d[2] || 1) + ';min-width:0;height:8vh;max-height:40px;min-height:26px;padding:0;' +
+          'font-size:16px;color:#fff;border:1px solid #47608f;border-radius:4px;background:#2a3f6a;', d[0]);
+        b.addEventListener('click', d[1]);
+        row.appendChild(b);
+        keys.push(b);
+      });
+      k.box.appendChild(row);
+      k.rows.push(keys);
+    }
+    KB_PAGES[k.page].forEach(function (line) {
+      addRow(line.split('').map(function (c) {
+        var ch = k.shift ? c.toUpperCase() : c;
+        return [ch, function () { MP.kbType(ch); }];
+      }));
+    });
+    addRow([
+      ['⇧', function () { k.shift = !k.shift; MP.kbRender(); }, 1.5],
+      [k.page ? 'ABC' : '!?á', function () { k.page = 1 - k.page; MP.kbRender(); }, 1.5],
+      ['espaço', function () { MP.kbType(' '); }, 3],
+      ['⌫', function () { MP.kbType(null); }, 1.5],
+      [k.input === MP.chatInput ? 'Enviar' : 'Pronto', function () { MP.kbDone(); }, 2]
+    ]);
+    MP.kbMark();
+  };
+
+  MP.kbMark = function () {
+    var k = MP.kb;
+    k.col = Math.min(k.col, k.rows[k.row].length - 1);
+    k.rows.forEach(function (r, y) {
+      r.forEach(function (b, x) { b.style.outline = (y === k.row && x === k.col) ? '3px solid #ffd86b' : ''; });
+    });
+  };
+
+  MP.kbKeys = function () {
+    var k = MP.kb;
+    if (!document.body.contains(k.input)) { MP.kbClose(); return; }
+    var n = k.rows.length;
+    if (Input.isRepeated('up')) k.row = (k.row + n - 1) % n;
+    else if (Input.isRepeated('down')) k.row = (k.row + 1) % n;
+    else if (Input.isRepeated('left')) k.col = (k.col + k.rows[k.row].length - 1) % k.rows[k.row].length;
+    else if (Input.isRepeated('right')) k.col = (k.col + 1) % k.rows[k.row].length;
+    else if (Input.isTriggered('ok')) { k.rows[k.row][k.col].click(); return; }
+    else if (Input.isRepeated('escape')) {           // cancelar apaga; com o campo vazio, fecha
+      if (k.input.value) MP.kbType(null);
+      else { var chat = k.input === MP.chatInput; MP.kbClose(); if (chat) MP.chatClose(false); }
+      return;
+    } else return;
+    MP.kbMark();
+  };
+
+  // botão ⌨ ao lado de um campo
+  function kbButton(input) {
+    var b = el('button', 'padding:4px 9px;margin-left:4px;font-size:18px;border-radius:4px;cursor:pointer;' +
+      'border:1px solid #c9a24b;background:#2a3f6a;color:#fff;', '⌨');
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () { MP.kbOpen(input); });
+    if (OSK === 'never') b.style.display = 'none';
+    return b;
+  }
+
+  //---------------------------------------------------------------------------
+  // Navegação nas caixas pelo controle (setas escolhem, OK aciona)
+  //---------------------------------------------------------------------------
+  MP.navBox = function (box, back) {
+    var items = Array.prototype.filter.call(box.querySelectorAll('input,button,[data-mpnav]'), function (e) {
+      return !e.disabled && e.offsetParent !== null && e.textContent !== '⌨';
+    });
+    if (!items.length) return;
+    var i = items.indexOf(box._mpCur);
+    var d = (Input.isRepeated('up') || Input.isRepeated('left')) ? -1 :
+            (Input.isRepeated('down') || Input.isRepeated('right')) ? 1 : 0;
+    if (d) {
+      i = i < 0 ? 0 : (i + d + items.length) % items.length;
+      if (box._mpCur) box._mpCur.style.outline = '';
+      box._mpCur = items[i];
+      box._mpCur.style.outline = '3px solid #ffd86b';
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      Input.clear();
+    } else if (Input.isTriggered('ok') && i >= 0) {
+      Input.clear();
+      if (items[i].tagName === 'INPUT') MP.kbOpen(items[i]); else items[i].click();
+    } else if (back && Input.isTriggered('escape')) {
+      Input.clear();
+      back();
+    }
+  };
+
+  var _SceneManager_updateScene = SceneManager.updateScene;
+  SceneManager.updateScene = function () {
+    try {
+      if (DIAG) MP.diagUpdate();
+      // rede de segurança: toque vindo do RPG Maker sem aviso de "soltou"
+      if (presses.game0 && Date.now() - presses.game0.at > 100 && !TouchInput.isPressed()) {
+        var g = presses.game0;
+        pressEnd('game', 0, g.x, g.y);
+      }
+      if (MP.kb) { MP.kbKeys(); Input.clear(); }
+    } catch (e) { console.error('[MP] teclado/toque:', e); }
+    _SceneManager_updateScene.call(this);
+  };
+
+  MP.diagUpdate = function () {
+    if (!MP._diagBox) {
+      MP._diagBox = document.createElement('div');
+      MP._diagBox.style.cssText = 'position:fixed;left:50%;top:2px;transform:translateX(-50%);z-index:300;' +
+        'pointer-events:none;background:rgba(0,0,0,0.75);color:#7CFC00;font:11px monospace;padding:2px 6px;border-radius:4px;';
+      document.body.appendChild(MP._diagBox);
+    }
+    var d = MP._diag;
+    MP._diagBox.textContent = 'touch:' + d.touch + ' pointer:' + d.pointer + ' mouse:' + d.mouse +
+      ' jogo:' + d.game + ' teclas:' + d.key + ' acertos:' + d.hits + (d.last ? ' [' + d.last + ']' : '');
   };
 
   //---------------------------------------------------------------------------
@@ -508,23 +824,9 @@
     MP.dpadLayout();
   };
 
-  // liga um botão a uma tecla do RPG Maker (toque, mouse e multitoque)
+  // liga um botão a uma tecla do RPG Maker: o toque próprio do plugin avisa quando aperta e solta
   function dpadBind(b, key) {
-    function down(e) { e.preventDefault(); MP.dpadPress(key, true); }
-    function up(e) { e.preventDefault(); MP.dpadPress(key, false); }
-    var opt = { passive: false };
-    try {
-      b.addEventListener('touchstart', down, opt);
-      b.addEventListener('touchend', up, opt);
-      b.addEventListener('touchcancel', up, opt);
-    } catch (err) {
-      b.addEventListener('touchstart', down);
-      b.addEventListener('touchend', up);
-      b.addEventListener('touchcancel', up);
-    }
-    b.addEventListener('mousedown', down);
-    b.addEventListener('mouseup', up);
-    b.addEventListener('mouseleave', up);
+    b._mpHold = function (down) { MP.dpadPress(key, down); };
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
@@ -539,6 +841,7 @@
     var box = el('div', 'position:fixed;left:0;top:0;width:0;height:0;z-index:95;');
     var toggle = el('div', DPAD_BTN_CSS.replace('position:absolute', 'position:fixed') +
       'width:40px;height:32px;border-radius:16px;font-size:18px;', '🎮');
+    toggle._mpTap = true;
     toggle.addEventListener('click', function () { MP.dpadSet(!MP.dpadOn); });
     var pad = el('div', 'display:none;');
     var parts = {};
@@ -1638,6 +1941,11 @@
   var _Scene_Map_update = Scene_Map.prototype.update;
   Scene_Map.prototype.update = function () {
     _Scene_Map_update.call(this);
+    if (MP.chatPending && !this.isBusy()) {
+      MP.chatPending = false;
+      MP.chatOpenInput();
+      if (MP.chatInput && OSK !== 'never') MP.kbOpen(MP.chatInput);
+    }
     MP.sendState();
     MP.sendNpcs();
     var f = MP.fightMonster;
@@ -1694,6 +2002,16 @@
   Scene_Menu.prototype.createCommandWindow = function () {
     _Scene_Menu_createCommandWindow.call(this);
     this._commandWindow.setHandler('mpchars', this.commandMPChars.bind(this));
+    this._commandWindow.setHandler('mpchat', this.commandMPChat.bind(this));
+  };
+  var _Window_MenuCommand_addOriginalCommands = Window_MenuCommand.prototype.addOriginalCommands;
+  Window_MenuCommand.prototype.addOriginalCommands = function () {
+    _Window_MenuCommand_addOriginalCommands.call(this);
+    this.addCommand('Chat', 'mpchat', true);
+  };
+  Scene_Menu.prototype.commandMPChat = function () {
+    MP.chatPending = true;               // abre ao voltar para o mapa
+    SceneManager.pop();
   };
   Scene_Menu.prototype.commandMPChars = function () {
     MP.leaveWorld();
@@ -1836,10 +2154,13 @@
   // (foco do campo, teclado virtual, clique). Como as caixas do plugin são HTML por cima do jogo,
   // cada elemento impede que esses eventos subam até o RPG Maker (sem cancelar o evento em si).
   var SHIELD_EVENTS = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'mousemove'];
-  function stopEv(e) { e.stopPropagation(); }
+  function stopEv(e) {
+    e.stopPropagation();
+  }
 
   function el(tag, css, text) {
     var e = document.createElement(tag);
+    e._mpUi = true;
     if (css) e.style.cssText = css;
     if (text != null) e.textContent = text;
     for (var i = 0; i < SHIELD_EVENTS.length; i++) e.addEventListener(SHIELD_EVENTS[i], stopEv);
@@ -1977,14 +2298,20 @@
       if (e.keyCode === 13) self.submit('login');
     });
 
-    box.appendChild(this._user);
-    box.appendChild(this._pass);
+    [this._user, this._pass].forEach(function (input) {
+      var line = el('div', 'display:flex;align-items:center;');
+      line.appendChild(input);
+      line.appendChild(kbButton(input));
+      box.appendChild(line);
+    });
     box.appendChild(this._msg);
     box.appendChild(this._btnLogin);
     box.appendChild(this._btnReg);
     if (SERVER_URL !== window.location.origin) {   // jogo de pacote/celular: dá para trocar o servidor
       var link = el('div', 'margin-top:12px;font-size:12px;color:#9fd0ff;cursor:pointer;text-decoration:underline;word-break:break-all;',
         'Servidor: ' + SERVER_URL.replace(/^https?:\/\//, '') + '  (alterar)');
+      link._mpTap = true;
+      link.setAttribute('data-mpnav', '1');
       link.addEventListener('click', function () { self.askServerUrl(); });
       box.appendChild(link);
     }
@@ -1995,7 +2322,7 @@
     MP.notice = '';
     if (this._notice) this.setMsg(this._notice, '#ff8a8a');
     this.refreshState();
-    this._user.focus();
+    if (!('ontouchstart' in window)) this._user.focus();   // no celular o foco vem do toque
   };
 
   // tela simples para colar um novo endereço de servidor (fica guardado neste aparelho)
@@ -2014,6 +2341,7 @@
     var msg = el('div', 'min-height:18px;font-size:13px;color:#ff8a8a;');
     function close() { if (box.parentNode) box.parentNode.removeChild(box); self._askBox = null; }
     box.appendChild(input);
+    box.appendChild(kbButton(input));
     box.appendChild(msg);
     box.appendChild(btn('Salvar e reiniciar', function () {
       var v = input.value.trim().replace(/\/$/, '');
@@ -2032,6 +2360,7 @@
   };
 
   Scene_Login.prototype.removeForm = function () {
+    MP.kbClose();
     if (this._askBox && this._askBox.parentNode) this._askBox.parentNode.removeChild(this._askBox);
     this._askBox = null;
     if (this._form && this._form.parentNode) this._form.parentNode.removeChild(this._form);
@@ -2055,6 +2384,12 @@
   Scene_Login.prototype.update = function () {
     Scene_Base.prototype.update.call(this);
     if (!this._form) return;
+    var self = this;
+    if (this._askBox) MP.navBox(this._askBox, function () {
+      self._askBox.parentNode.removeChild(self._askBox);
+      self._askBox = null;
+    });
+    else MP.navBox(this._form);
     var connected = !!(MP.socket && MP.socket.connected);
     if (connected !== this._lastConnected) {
       this._lastConnected = connected;
@@ -2152,12 +2487,35 @@
     this.startFadeIn(this.fadeSpeed(), false);
   };
 
+  // navegação por teclado/controle (setas, OK, cancelar): vale também para os controles virtuais do celular
+  Scene_CharSelect.prototype.update = function () {
+    Scene_Base.prototype.update.call(this);
+    this.updateKeys();
+  };
+
+  Scene_CharSelect.prototype.updateKeys = function () {
+    if (this._busy || !this._body) return;
+    if (this._mode === 'list') {
+      var n = this._sel;
+      if (Input.isRepeated('left')) n = Math.max(0, n - 1);
+      else if (Input.isRepeated('right')) n = Math.min(MAX_SLOTS - 1, n + 1);
+      if (n !== this._sel) { this._sel = n; this._confirmDel = false; this.setMsg(''); this.renderAll(); return; }
+      if (Input.isTriggered('ok')) {
+        var ch = (this._chars || [])[this._sel];
+        if (ch) this.enter(ch); else this.startCreate();
+      }
+    } else if (this._mode === 'create') {
+      MP.navBox(this._form, this._cancelCreate);
+    }
+  };
+
   Scene_CharSelect.prototype.terminate = function () {
     Scene_Base.prototype.terminate.call(this);
     this.removeForm();
   };
 
   Scene_CharSelect.prototype.removeForm = function () {
+    MP.kbClose();
     if (this._form && this._form.parentNode) this._form.parentNode.removeChild(this._form);
     this._form = null;
   };
@@ -2252,6 +2610,8 @@
       card.appendChild(el('div', 'font-size:13px;color:#789;margin-top:6px;', 'Slot ' + (i + 1) + ' (vazio)'));
       card.appendChild(el('div', 'font-size:12px;margin-top:2px;', '\u00a0'));
     }
+    card._mpTap = true;
+    card.setAttribute('data-mpnav', '1');
     card.addEventListener('click', function () {
       self._sel = i;
       self._confirmDel = false;
@@ -2281,6 +2641,8 @@
     }
     foot.appendChild(btn('Sair da conta', function () { self.logout(); }, false, this._busy));
     this._body.appendChild(foot);
+    this._body.appendChild(el('div', 'margin-top:8px;font-size:12px;color:#789;',
+      'Controle/teclado: ◀ ▶ escolhem o slot e OK entra (ou cria). Toque/clique também funciona.'));
   };
 
   Scene_CharSelect.prototype.enter = function (ch) {
@@ -2367,6 +2729,8 @@
     input.autocomplete = 'off';
     protectKeys(input);
     body.appendChild(input);
+    var kbName = kbButton(input);
+    body.appendChild(kbName);
 
     var canvas = el('canvas', 'display:block;margin:0 10px;image-rendering:pixelated;');
     canvas.width = 96; canvas.height = 96;
@@ -2402,7 +2766,16 @@
         self.loadChars('Personagem "' + name + '" criado!', name);
       });
     }
-    input.addEventListener('keydown', function (e) { if (e.keyCode === 13) create(); });
+    function cancel() { self._mode = 'list'; self.setMsg(''); self.renderAll(); }
+    self._moveClass = move;
+    self._doCreate = create;
+    self._cancelCreate = cancel;
+    input.addEventListener('keydown', function (e) {
+      if (e.keyCode === 13) create();
+      else if (e.keyCode === 38) move(-1);      // ↑ ↓ trocam a classe sem sair do campo do nome
+      else if (e.keyCode === 40) move(1);
+      else if (e.keyCode === 27) cancel();
+    });
 
     var foot = el('div', 'margin-top:6px;');
     foot.appendChild(btn('Criar', create, true));
@@ -2410,7 +2783,7 @@
       self._mode = 'list'; self.setMsg(''); self.renderAll();
     }, false));
     body.appendChild(foot);
-    input.focus();
+    if (!('ontouchstart' in window)) input.focus();
   };
 
 })();
